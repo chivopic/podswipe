@@ -97,6 +97,8 @@ See [SPEC.md](./SPEC.md) for the full technical specification.
 
 ## FAQ
 
+- **Do the iPhone's physical volume buttons also trigger seeking while playing? How do I adjust real volume?**  
+  Yes. iOS reports AirPods stem swipes and hardware volume button presses through the same system volume change event, so both trigger seeking while AirPods are connected and playing. To adjust actual volume, you can: (1) single-press the stem to pause and adjust system volume normally (*Pause to Unlock Volume* is enabled by default), (2) use the in-app volume slider on the Player screen, or (3) temporarily toggle off swipe-to-seek in the top-right corner.
 - **Why isn't it on the App Store?**  
   App Store Review Guideline 2.5.9 disallows repurposing system volume controls. PodSwipe is distributed as an open-source, zero-dependency project for personal sideloading.
 - **Which headphones are supported?**  
