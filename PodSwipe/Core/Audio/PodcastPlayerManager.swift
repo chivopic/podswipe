@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import MediaPlayer
 import Observation
+import UIKit
 
 enum InterceptionStatus: Equatable {
     case active
@@ -31,6 +32,7 @@ enum InterceptionStatus: Equatable {
 @Observable
 final class PodcastPlayerManager {
     let settings: AppSettings
+    let libraryStore: PodcastLibraryStore
     let routeMonitor: AirPodsRouteMonitor
     let volumeInterceptor: VolumeInterceptor
 
@@ -43,25 +45,32 @@ final class PodcastPlayerManager {
     private(set) var recentSeekAction: SwipeSeekAction?
     private(set) var interceptionStatus: InterceptionStatus = .disabledByUser
     private(set) var diagnosticLogs: [DiagnosticLogEntry] = []
+    private(set) var pendingClipboardLink: DetectedClipboardLink?
+    private(set) var lastImportedShow: PodcastShow?
 
-    @ObservationIgnored private nonisolated(unsafe) let player = AVPlayer()
+    @ObservationIgnored private nonisolated let player = AVPlayer()
     @ObservationIgnored private let feedbackSynth = SeekFeedbackSynthesizer()
     @ObservationIgnored private let linkParser = EpisodeLinkParser()
+    @ObservationIgnored private let rssParser = RSSFeedParser()
 
     @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var interruptionObserver: NSObjectProtocol?
     @ObservationIgnored private var seekBannerClearTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPersistedSecond: Int = -1
+    @ObservationIgnored private var lastCheckedClipboardText: String?
 
     private let maxLogEntries = 150
 
     init(
         settings: AppSettings? = nil,
+        libraryStore: PodcastLibraryStore? = nil,
         routeMonitor: AirPodsRouteMonitor? = nil,
         volumeInterceptor: VolumeInterceptor? = nil
     ) {
         let resolvedSettings = settings ?? AppSettings()
         self.settings = resolvedSettings
+        self.libraryStore = libraryStore ?? PodcastLibraryStore()
         self.routeMonitor = routeMonitor ?? AirPodsRouteMonitor()
         self.volumeInterceptor = volumeInterceptor ?? VolumeInterceptor(config: resolvedSettings.gestureConfig)
 
@@ -85,7 +94,7 @@ final class PodcastPlayerManager {
         }
     }
 
-    // MARK: - Playback Sources
+    // MARK: - Playback & Import Sources
 
     func loadBuiltInTestTrack(autoPlay: Bool = true) async {
         isLoading = true
@@ -101,26 +110,95 @@ final class PodcastPlayerManager {
         isLoading = false
     }
 
-    func loadFromPastedInput(_ input: String, autoPlay: Bool = true) async {
+    @discardableResult
+    func loadFromPastedInput(_ input: String, autoPlay: Bool = true) async -> ResolvedLinkContent? {
         isLoading = true
         errorMessage = nil
         appendLog(.parser, "开始解析粘贴内容…")
+        defer { isLoading = false }
+
         do {
-            let episode = try await linkParser.resolve(input: input)
-            appendLog(.parser, "解析成功：\(episode.title)（来源：\(episode.sourceType.rawValue)）")
-            load(episode: episode, autoPlay: autoPlay)
+            let content = try await linkParser.resolveContent(input: input)
+            switch content {
+            case .episode(let episode):
+                appendLog(.parser, "解析单集成功：\(episode.title)")
+                load(episode: episode, autoPlay: autoPlay)
+            case .show(let show):
+                libraryStore.subscribe(show)
+                lastImportedShow = show
+                appendLog(.parser, "已导入播客节目：\(show.title)（共 \(show.episodes.count) 集）")
+                if let latest = show.episodes.first, autoPlay {
+                    load(episode: latest, autoPlay: true)
+                }
+            }
+            return content
         } catch {
             errorMessage = error.localizedDescription
             appendLog(.parser, "解析失败：\(error.localizedDescription)")
+            return nil
         }
-        isLoading = false
+    }
+
+    func fetchShowFromAppleResult(_ result: ApplePodcastSearchResult) async throws -> PodcastShow {
+        guard let feedURL = result.resolvedFeedURL else {
+            throw ApplePodcastsError.feedNotFound
+        }
+        var show = try await rssParser.fetchAndParse(feedURL: feedURL)
+        show.sourceType = .applePodcasts
+        if show.artworkURL == nil {
+            show.artworkURL = result.resolvedArtworkURL
+        }
+        if show.author.isEmpty {
+            show.author = result.artistName
+        }
+        return show
+    }
+
+    func refreshShow(_ show: PodcastShow) async throws -> PodcastShow {
+        let refreshed: PodcastShow
+        if let feedURL = show.feedURL {
+            var parsed = try await rssParser.fetchAndParse(feedURL: feedURL)
+            parsed.sourceType = show.sourceType
+            parsed.sourcePageURL = show.sourcePageURL
+            refreshed = parsed
+        } else if let pageURL = show.sourcePageURL,
+                  EpisodeLinkParser.isXiaoyuzhouPodcastURL(pageURL) {
+            let content = try await linkParser.resolveContent(input: pageURL.absoluteString)
+            guard case .show(let parsed) = content else {
+                throw EpisodeParseError.audioNotFound
+            }
+            refreshed = parsed
+        } else {
+            return show
+        }
+
+        var merged = show
+        merged.title = refreshed.title
+        merged.author = refreshed.author.isEmpty ? show.author : refreshed.author
+        merged.summary = refreshed.summary.isEmpty ? show.summary : refreshed.summary
+        merged.artworkURL = refreshed.artworkURL ?? show.artworkURL
+        merged.episodes = refreshed.episodes
+        merged.lastRefreshedAt = Date()
+        libraryStore.updateShow(merged)
+        appendLog(.parser, "已刷新订阅：\(merged.title)（\(merged.episodes.count) 集）")
+        return merged
     }
 
     func load(episode: PodcastEpisode, autoPlay: Bool = true) {
-        currentEpisode = episode
+        persistCurrentPositionIfNeeded()
+
+        let savedPos = libraryStore.savedPosition(for: episode.audioURL)
+        let startPosition = savedPos > 0 ? savedPos : episode.lastPosition
+
+        var enriched = episode
+        enriched.lastPosition = startPosition
+        currentEpisode = enriched
         errorMessage = nil
-        currentTime = episode.lastPosition
+        currentTime = startPosition
         duration = episode.duration
+        lastPersistedSecond = Int(startPosition)
+
+        libraryStore.recordPlayedEpisode(enriched)
 
         let asset: AVURLAsset
         if episode.requiresXiaoyuzhouHeaders {
@@ -138,9 +216,10 @@ final class PodcastPlayerManager {
         player.replaceCurrentItem(with: item)
         player.volume = settings.softwareVolume
 
-        if episode.lastPosition > 0 {
-            let cmTime = CMTime(seconds: episode.lastPosition, preferredTimescale: 600)
+        if startPosition > 0 {
+            let cmTime = CMTime(seconds: startPosition, preferredTimescale: 600)
             player.seek(to: cmTime)
+            appendLog(.player, "断点续播：从 \(Int(startPosition))s 继续")
         }
 
         Task { @MainActor [weak self] in
@@ -164,6 +243,32 @@ final class PodcastPlayerManager {
         }
     }
 
+    // MARK: - Clipboard Auto-Detection
+
+    func checkClipboardForSupportedLink() {
+        guard UIPasteboard.general.hasStrings,
+              let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty,
+              text != lastCheckedClipboardText else {
+            return
+        }
+        lastCheckedClipboardText = text
+        if let detected = EpisodeLinkParser.detectRecognizableLink(in: text) {
+            pendingClipboardLink = detected
+            appendLog(.parser, "\(detected.label)：\(detected.url.absoluteString)")
+        }
+    }
+
+    func dismissClipboardBanner() {
+        pendingClipboardLink = nil
+    }
+
+    func importPendingClipboardLink() async {
+        guard let detected = pendingClipboardLink else { return }
+        pendingClipboardLink = nil
+        _ = await loadFromPastedInput(detected.rawText, autoPlay: true)
+    }
+
     // MARK: - Transport Controls
 
     func togglePlayPause() {
@@ -181,15 +286,17 @@ final class PodcastPlayerManager {
         }
         activateAudioSession()
         player.play()
+        player.rate = settings.playbackRate
         isPlaying = true
         updateNowPlayingInfo()
-        appendLog(.player, "开始播放")
+        appendLog(.player, String(format: "开始播放（%.2gx）", settings.playbackRate))
         refreshInterceptionState()
     }
 
     func pause() {
         player.pause()
         isPlaying = false
+        persistCurrentPositionIfNeeded()
         updateNowPlayingInfo()
         appendLog(.player, "已暂停")
         refreshInterceptionState()
@@ -205,7 +312,18 @@ final class PodcastPlayerManager {
         currentTime = clamped
         let targetTime = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
+        persistCurrentPositionIfNeeded()
         updateNowPlayingInfo()
+    }
+
+    func setPlaybackRate(_ rate: Float) {
+        let clamped = min(max(rate, 0.5), 3.0)
+        settings.playbackRate = clamped
+        if isPlaying {
+            player.rate = clamped
+        }
+        updateNowPlayingInfo()
+        appendLog(.player, String(format: "切换倍速：%.2gx", clamped))
     }
 
     func applySoftwareVolume(_ value: Float) {
@@ -217,6 +335,9 @@ final class PodcastPlayerManager {
     func syncSettings() {
         volumeInterceptor.updateConfig(settings.gestureConfig)
         player.volume = settings.softwareVolume
+        if isPlaying {
+            player.rate = settings.playbackRate
+        }
         refreshInterceptionState()
     }
 
@@ -263,6 +384,11 @@ final class PodcastPlayerManager {
 
     // MARK: - Private Setup
 
+    private func persistCurrentPositionIfNeeded() {
+        guard let episode = currentEpisode else { return }
+        libraryStore.savePosition(currentTime, duration: duration, for: episode.audioURL)
+    }
+
     private func wireCallbacks() {
         volumeInterceptor.onSeekAction = { [weak self] action in
             self?.handleSwipeSeek(action)
@@ -283,9 +409,13 @@ final class PodcastPlayerManager {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.isPlaying = false
-                self?.refreshInterceptionState()
-                self?.appendLog(.player, "播放结束")
+                guard let self else { return }
+                self.isPlaying = false
+                if let ep = self.currentEpisode {
+                    self.libraryStore.savePosition(self.duration, duration: self.duration, for: ep.audioURL)
+                }
+                self.refreshInterceptionState()
+                self.appendLog(.player, "播放结束")
             }
         }
 
@@ -304,6 +434,7 @@ final class PodcastPlayerManager {
                 switch type {
                 case .began:
                     self.isPlaying = false
+                    self.persistCurrentPositionIfNeeded()
                     self.refreshInterceptionState()
                     self.appendLog(.player, "音频会话被系统中断")
                 case .ended:
@@ -404,6 +535,11 @@ final class PodcastPlayerManager {
                 guard let self else { return }
                 if seconds.isFinite && seconds >= 0 {
                     self.currentTime = seconds
+                    let wholeSec = Int(seconds)
+                    if self.isPlaying && abs(wholeSec - self.lastPersistedSecond) >= 5 {
+                        self.lastPersistedSecond = wholeSec
+                        self.persistCurrentPositionIfNeeded()
+                    }
                 }
                 if let itemDuration = self.player.currentItem?.duration {
                     let dur = CMTimeGetSeconds(itemDuration)
@@ -424,7 +560,7 @@ final class PodcastPlayerManager {
             MPMediaItemPropertyTitle: episode.title,
             MPMediaItemPropertyArtist: episode.podcastName,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? settings.playbackRate : 0.0
         ]
         if duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = duration

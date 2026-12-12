@@ -33,10 +33,10 @@
 - [x] `PodSwipeTests` 单元测试覆盖状态机与链接解析
 
 ### Phase 2（日常播客可用版）
-- [ ] Apple Podcasts 站内搜索（`itunes.apple.com/search`）与链接转 RSS（`lookup`）
-- [ ] 完整 RSS 2.0 / iTunes XML 解析与小宇宙节目主页多集列表导入
-- [ ] 播客订阅库持久化、断点续播、倍速、Shownotes 时间戳点击跳转
-- [ ] 切回 App 时剪贴板自动识别小宇宙 / Apple Podcasts 分享链接横幅
+- [x] Apple Podcasts 站内搜索（`itunes.apple.com/search`）与链接转 RSS（`lookup`）
+- [x] 完整 RSS 2.0 / iTunes XML 解析与小宇宙节目主页多集列表导入
+- [x] 播客订阅库持久化、断点续播、倍速、Shownotes 时间戳点击跳转
+- [x] 切回 App 时剪贴板自动识别小宇宙 / Apple Podcasts 分享链接横幅
 
 ### Phase 3（体验增强）
 - [ ] 单集离线缓存下载与磁盘管理

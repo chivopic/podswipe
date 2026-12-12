@@ -7,6 +7,9 @@ struct PlayerView: View {
     @State private var pasteInput: String = ""
     @State private var isScrubbing: Bool = false
     @State private var scrubValue: TimeInterval = 0
+    @State private var showingShownotes: Bool = false
+
+    private let playbackRates: [Float] = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5]
 
     var body: some View {
         NavigationStack {
@@ -16,6 +19,7 @@ struct PlayerView: View {
                     episodeCard
                     progressSection
                     transportControls
+                    quickToolsRow
                     softwareVolumeSection
                     sourceLoaderSection
                 }
@@ -38,6 +42,16 @@ struct PlayerView: View {
                     .toggleStyle(.switch)
                     .labelsHidden()
                     .accessibilityLabel("启用滑动控进度")
+                }
+            }
+            .sheet(isPresented: $showingShownotes) {
+                if let episode = playerManager.currentEpisode {
+                    ShownotesSheetView(episode: episode) { targetSeconds in
+                        playerManager.seek(to: targetSeconds)
+                        if !playerManager.isPlaying {
+                            playerManager.play()
+                        }
+                    }
                 }
             }
         }
@@ -68,9 +82,11 @@ struct PlayerView: View {
                     Image(systemName: action.direction == .forward ? "goforward" : "gobackward")
                     Text("\(action.direction.displayName) \(action.formattedDelta)")
                         .font(.headline.monospacedDigit())
-                    Text("第 \(action.tierNumber) 档 · 连滑 \(action.streakCount) 次")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if playerManager.settings.customSteps.count > 1 {
+                        Text("第 \(action.tierNumber) 档 · 连滑 \(action.streakCount) 次")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -109,7 +125,7 @@ struct PlayerView: View {
                         Image(systemName: "airpodspro")
                             .font(.system(size: 48))
                             .foregroundStyle(.white)
-                        Text(playerManager.currentEpisode == nil ? "点击下方加载测试音轨或粘贴链接" : "滑动耳机柄上下控进度")
+                        Text(playerManager.currentEpisode == nil ? "前往「发现」找播客，或点下方加载测试音轨" : "滑动耳机柄上下控进度")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.85))
                     }
@@ -122,7 +138,7 @@ struct PlayerView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
-                Text(playerManager.currentEpisode?.podcastName ?? "PodSwipe Phase 1 真机验证")
+                Text(playerManager.currentEpisode?.podcastName ?? "PodSwipe 播客播放器")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -202,6 +218,45 @@ struct PlayerView: View {
         .padding(.vertical, 4)
     }
 
+    private var quickToolsRow: some View {
+        HStack(spacing: 12) {
+            Menu {
+                ForEach(playbackRates, id: \.self) { rate in
+                    Button {
+                        playerManager.setPlaybackRate(rate)
+                    } label: {
+                        HStack {
+                            Text(String(format: "%.2gx", rate))
+                            if abs(playerManager.settings.playbackRate - rate) < 0.01 {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label(
+                    String(format: "倍速 %.2gx", playerManager.settings.playbackRate),
+                    systemImage: "speedometer"
+                )
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            Button {
+                showingShownotes = true
+            } label: {
+                Label("Shownotes", systemImage: "text.alignleft")
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .disabled(playerManager.currentEpisode == nil)
+        }
+    }
+
     private var softwareVolumeSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -227,7 +282,7 @@ struct PlayerView: View {
 
     private var sourceLoaderSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("音源加载")
+            Text("快捷播放")
                 .font(.headline)
 
             Button {
@@ -250,7 +305,7 @@ struct PlayerView: View {
             .disabled(playerManager.isLoading)
 
             VStack(spacing: 8) {
-                TextField("粘贴音频直链或小宇宙单集分享文案…", text: $pasteInput, axis: .vertical)
+                TextField("粘贴音频直链、RSS、Apple Podcasts 或小宇宙链接…", text: $pasteInput, axis: .vertical)
                     .lineLimit(2...4)
                     .textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never)
@@ -269,7 +324,7 @@ struct PlayerView: View {
 
                     Button {
                         let text = pasteInput
-                        Task { await playerManager.loadFromPastedInput(text, autoPlay: true) }
+                        Task { _ = await playerManager.loadFromPastedInput(text, autoPlay: true) }
                     } label: {
                         Label("解析并播放", systemImage: "play.fill")
                             .frame(maxWidth: .infinity)

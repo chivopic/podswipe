@@ -14,6 +14,7 @@ final class AppSettings {
         static let accelerationWindow = "podswipe.accelerationWindow"
         static let reboundSuppressionWindow = "podswipe.reboundSuppressionWindow"
         static let softwareVolume = "podswipe.softwareVolume"
+        static let playbackRate = "podswipe.playbackRate"
     }
 
     private let defaults: UserDefaults
@@ -57,6 +58,10 @@ final class AppSettings {
 
     var softwareVolume: Float {
         didSet { defaults.set(softwareVolume, forKey: Keys.softwareVolume) }
+    }
+
+    var playbackRate: Float {
+        didSet { defaults.set(playbackRate, forKey: Keys.playbackRate) }
     }
 
     var gestureConfig: GestureConfig {
@@ -104,5 +109,8 @@ final class AppSettings {
         } else {
             self.softwareVolume = 1.0
         }
+
+        let savedRate = defaults.float(forKey: Keys.playbackRate)
+        self.playbackRate = (0.5...3.0).contains(savedRate) ? savedRate : 1.0
     }
 }
