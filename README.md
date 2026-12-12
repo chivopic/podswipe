@@ -4,16 +4,22 @@
 
 # PodSwipe
 
-一款原生 iOS 播客播放器，通过 AirPods 耳机柄上下滑动直接控制播放进度。
+**为播客发烧友打造的原生 iOS 播放器——轻滑 AirPods 耳机柄，直接控制播放进度。**
 
 [简体中文](./README.md) · [English](./README_EN.md)
 
 [![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
-[![Tests](https://img.shields.io/badge/Tests-20%20Passed-2ea44f)](./PodSwipeTests)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 ---
+
+<p align="center">
+  <img src="./docs/screenshots/01-player.png" width="22%" alt="播放页" />
+  <img src="./docs/screenshots/02-library.png" width="22%" alt="订阅库" />
+  <img src="./docs/screenshots/03-discover.png" width="22%" alt="发现页" />
+  <img src="./docs/screenshots/04-diagnostics.png" width="22%" alt="真机诊断" />
+</p>
 
 ## 简介
 

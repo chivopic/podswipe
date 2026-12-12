@@ -4,16 +4,22 @@
 
 # PodSwipe
 
-A native iOS podcast player that lets you seek playback by swiping your AirPods stem.
+**Built for podcast enthusiasts — seek playback effortlessly by swiping your AirPods stem.**
 
 [简体中文](./README.md) · [English](./README_EN.md)
 
 [![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
-[![Tests](https://img.shields.io/badge/Tests-20%20Passed-2ea44f)](./PodSwipeTests)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 ---
+
+<p align="center">
+  <img src="./docs/screenshots/01-player.png" width="22%" alt="Player" />
+  <img src="./docs/screenshots/02-library.png" width="22%" alt="Library" />
+  <img src="./docs/screenshots/03-discover.png" width="22%" alt="Discover" />
+  <img src="./docs/screenshots/04-diagnostics.png" width="22%" alt="Diagnostics" />
+</p>
 
 ## Overview
 
