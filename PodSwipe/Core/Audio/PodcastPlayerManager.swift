@@ -471,12 +471,17 @@ final class PodcastPlayerManager {
     }
 
     private func activateAudioSession() {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .spokenAudio)
-            try session.setActive(true)
-        } catch {
-            appendLog(.player, "AVAudioSession 配置失败：\(error.localizedDescription)")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(.playback, mode: .spokenAudio)
+                try session.setActive(true)
+            } catch {
+                let message = error.localizedDescription
+                await MainActor.run { [weak self] in
+                    self?.appendLog(.player, "AVAudioSession 配置失败：\(message)")
+                }
+            }
         }
     }
 
