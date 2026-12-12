@@ -54,9 +54,13 @@ final class PodcastPlayerManager {
     @ObservationIgnored private let rssParser = RSSFeedParser()
 
     @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
+    @ObservationIgnored private nonisolated(unsafe) var itemStatusObservation: NSKeyValueObservation?
     @ObservationIgnored private nonisolated(unsafe) var endObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var interruptionObserver: NSObjectProtocol?
     @ObservationIgnored private var seekBannerClearTask: Task<Void, Never>?
+    @ObservationIgnored private var artworkTask: Task<Void, Never>?
+    @ObservationIgnored private var currentArtworkImage: UIImage?
+    @ObservationIgnored private var pendingInitialSeek: TimeInterval?
     @ObservationIgnored private var lastPersistedSecond: Int = -1
     @ObservationIgnored private var lastCheckedClipboardText: String?
 
@@ -79,6 +83,9 @@ final class PodcastPlayerManager {
         wireCallbacks()
         attachPeriodicTimeObserver()
         player.volume = resolvedSettings.softwareVolume
+        if let lastEpisode = self.libraryStore.recentEpisodes.first {
+            load(episode: lastEpisode, autoPlay: false)
+        }
         refreshInterceptionState()
     }
 
@@ -86,6 +93,7 @@ final class PodcastPlayerManager {
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
         }
+        itemStatusObservation?.invalidate()
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
@@ -213,13 +221,47 @@ final class PodcastPlayerManager {
         }
 
         let item = AVPlayerItem(asset: asset)
+        itemStatusObservation?.invalidate()
+        pendingInitialSeek = startPosition > 0 ? startPosition : nil
+
+        if startPosition > 0 {
+            appendLog(.player, "断点续播：准备从 \(Int(startPosition))s 继续")
+            itemStatusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] observedItem, _ in
+                guard observedItem.status == .readyToPlay else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, let target = self.pendingInitialSeek else { return }
+                    self.pendingInitialSeek = nil
+                    self.itemStatusObservation?.invalidate()
+                    self.itemStatusObservation = nil
+                    let cmTime = CMTime(seconds: target, preferredTimescale: 600)
+                    await self.player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
+                    self.currentTime = target
+                    if self.isPlaying {
+                        self.player.rate = self.settings.playbackRate
+                    }
+                    self.updateNowPlayingInfo()
+                    self.appendLog(.player, "断点续播已就位：\(Int(target))s")
+                }
+            }
+        }
+
         player.replaceCurrentItem(with: item)
         player.volume = settings.softwareVolume
 
-        if startPosition > 0 {
-            let cmTime = CMTime(seconds: startPosition, preferredTimescale: 600)
-            player.seek(to: cmTime)
-            appendLog(.player, "断点续播：从 \(Int(startPosition))s 继续")
+        // Immediately show fallback BrandArtwork on Lock Screen, then fetch remote cover if available.
+        currentArtworkImage = UIImage(named: "BrandArtwork")
+        artworkTask?.cancel()
+        if let artworkURL = episode.artworkURL {
+            artworkTask = Task { [weak self] in
+                if let (data, _) = try? await URLSession.shared.data(from: artworkURL),
+                   let image = UIImage(data: data) {
+                    await MainActor.run { [weak self] in
+                        guard let self, self.currentEpisode?.audioURL == episode.audioURL else { return }
+                        self.currentArtworkImage = image
+                        self.updateNowPlayingInfo()
+                    }
+                }
+            }
         }
 
         Task { @MainActor [weak self] in
@@ -309,6 +351,7 @@ final class PodcastPlayerManager {
 
     func seek(to seconds: TimeInterval) {
         let clamped = clampedSeekTarget(seconds)
+        pendingInitialSeek = nil
         currentTime = clamped
         let targetTime = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -384,8 +427,8 @@ final class PodcastPlayerManager {
 
     // MARK: - Private Setup
 
-    private func persistCurrentPositionIfNeeded() {
-        guard let episode = currentEpisode else { return }
+    func persistCurrentPositionIfNeeded() {
+        guard let episode = currentEpisode, pendingInitialSeek == nil else { return }
         libraryStore.savePosition(currentTime, duration: duration, for: episode.audioURL)
     }
 
@@ -538,7 +581,7 @@ final class PodcastPlayerManager {
             let seconds = CMTimeGetSeconds(cmTime)
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if seconds.isFinite && seconds >= 0 {
+                if self.pendingInitialSeek == nil, seconds.isFinite, seconds >= 0 {
                     self.currentTime = seconds
                     let wholeSec = Int(seconds)
                     if self.isPlaying && abs(wholeSec - self.lastPersistedSecond) >= 5 {
@@ -569,6 +612,9 @@ final class PodcastPlayerManager {
         ]
         if duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = duration
+        }
+        if let image = currentArtworkImage {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }

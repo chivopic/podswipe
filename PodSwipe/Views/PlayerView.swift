@@ -19,50 +19,37 @@ struct PlayerView: View {
             ZStack {
                 AmbientBackdrop()
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 24) {
-                        statusHeader
-                        artworkHero
+                VStack(spacing: 0) {
+                    topBar
+                        .padding(.horizontal, 20)
+                        .padding(.top, 6)
+
+                    Spacer(minLength: 12)
+
+                    artworkHero
+                        .overlay(alignment: .bottom) {
+                            if let action = playerManager.recentSeekAction {
+                                seekToast(action)
+                                    .padding(.bottom, 14)
+                                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                            }
+                        }
+                        .animation(.snappy(duration: 0.22), value: playerManager.recentSeekAction)
+
+                    Spacer(minLength: 20)
+
+                    VStack(spacing: 22) {
                         titleBlock
                         progressSection
                         transportDeck
-                        utilityPills
-                        volumeCard
+                        volumeSliderRow
+                        utilityBar
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 18)
                 }
             }
-            .navigationTitle("PodSwipe")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingQuickImport = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.semibold))
-                    }
-                    .accessibilityLabel("导入链接或加载测试音轨")
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    Toggle(
-                        "控进度",
-                        isOn: Binding(
-                            get: { playerManager.settings.isSwipeSeekEnabled },
-                            set: { newValue in
-                                playerManager.settings.isSwipeSeekEnabled = newValue
-                                playerManager.refreshInterceptionState()
-                            }
-                        )
-                    )
-                    .toggleStyle(.switch)
-                    .labelsHidden()
-                    .accessibilityLabel("启用滑动控进度")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingShownotes) {
                 if let episode = playerManager.currentEpisode {
                     ShownotesSheetView(episode: episode) { targetSeconds in
@@ -79,86 +66,89 @@ struct PlayerView: View {
         }
     }
 
-    // MARK: - Status Pill & Seek Toast
+    // MARK: - Minimal Top Bar
 
-    private var statusHeader: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                showingQuickImport = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 34, height: 34)
+                    .liquidGlass(in: Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("导入链接或测试音轨")
+
+            Spacer()
+
+            HStack(spacing: 6) {
                 Circle()
                     .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                    .shadow(color: statusColor.opacity(0.6), radius: 4)
-
-                Text(playerManager.interceptionStatus.badgeText)
-                    .font(.footnote.weight(.medium))
-
-                Spacer(minLength: 8)
-
-                Label(playerManager.routeMonitor.outputName, systemImage: routeSymbol)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .frame(width: 7, height: 7)
+                Text(compactStatusLabel)
+                    .font(.caption.weight(.medium))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .liquidGlassCapsule(tint: statusColor.opacity(0.22))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .liquidGlassCapsule()
 
-            if let action = playerManager.recentSeekAction {
-                HStack(spacing: 8) {
-                    Image(systemName: action.direction == .forward ? "goforward" : "gobackward")
-                        .font(.footnote.weight(.bold))
-                    Text("\(action.direction.displayName) \(action.formattedDelta)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                    if playerManager.settings.customSteps.count > 1 {
-                        Text("· \(action.tierNumber)档")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .liquidGlassCapsule(tint: .accentColor.opacity(0.25))
-                .transition(.scale(scale: 0.92).combined(with: .opacity))
+            Spacer()
+
+            Button {
+                playerManager.settings.isSwipeSeekEnabled.toggle()
+                playerManager.refreshInterceptionState()
+            } label: {
+                Image(systemName: playerManager.settings.isSwipeSeekEnabled ? "airpodspro" : "speaker.slash")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(playerManager.settings.isSwipeSeekEnabled ? Color.primary : Color.secondary)
+                    .frame(width: 34, height: 34)
+                    .liquidGlass(
+                        in: Circle(),
+                        interactive: true,
+                        tint: playerManager.settings.isSwipeSeekEnabled ? statusColor.opacity(0.22) : nil
+                    )
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playerManager.settings.isSwipeSeekEnabled ? "关闭滑动控进度" : "开启滑动控进度")
         }
-        .animation(.snappy(duration: 0.25), value: playerManager.recentSeekAction)
     }
 
     // MARK: - Artwork Hero
 
     private var artworkHero: some View {
-        ZStack {
+        let size: CGFloat = 286
+        let corner: CGFloat = 22
+
+        return Group {
             if let artworkURL = playerManager.currentEpisode?.artworkURL {
                 AsyncImage(url: artworkURL) { phase in
                     switch phase {
                     case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
+                        image.resizable().scaledToFill()
                     default:
                         defaultArtworkView
                     }
                 }
-                .frame(width: 248, height: 248)
-                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0.45), lineWidth: 0.75)
-                )
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 28, y: 16)
             } else {
                 defaultArtworkView
-                    .frame(width: 248, height: 248)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0.5), lineWidth: 0.75)
-                    )
-                    .shadow(color: .indigo.opacity(colorScheme == .dark ? 0.28 : 0.18), radius: 28, y: 14)
             }
         }
-        .scaleEffect(playerManager.isPlaying ? 1.0 : 0.94)
-        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: playerManager.isPlaying)
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.12 : 0.07), lineWidth: 0.5)
+        )
+        .shadow(
+            color: .black.opacity(colorScheme == .dark ? 0.45 : 0.14),
+            radius: playerManager.isPlaying ? 30 : 14,
+            y: playerManager.isPlaying ? 16 : 8
+        )
+        .scaleEffect(playerManager.isPlaying ? 1.0 : 0.90)
+        .animation(.spring(response: 0.45, dampingFraction: 0.78), value: playerManager.isPlaying)
     }
 
     private var defaultArtworkView: some View {
@@ -167,30 +157,40 @@ struct PlayerView: View {
             .scaledToFill()
     }
 
+    private func seekToast(_ action: SwipeSeekAction) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: action.direction == .forward ? "goforward" : "gobackward")
+                .font(.caption.weight(.bold))
+            Text(action.formattedDelta)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .liquidGlassCapsule()
+    }
+
     // MARK: - Title & Progress
 
     private var titleBlock: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(playerManager.currentEpisode?.title ?? "未在播放")
                 .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
                 .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(playerManager.currentEpisode?.podcastName ?? "前往「发现」搜索播客，或点击左上角 +")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if let error = playerManager.errorMessage {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
                     .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 8)
     }
 
     private var progressSection: some View {
@@ -224,21 +224,21 @@ struct PlayerView: View {
         }
     }
 
-    // MARK: - Transport Deck (Liquid Glass)
+    // MARK: - Transport Controls
 
     private var transportDeck: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 42) {
             Button {
                 playerManager.seek(by: -15)
             } label: {
                 Image(systemName: "gobackward.15")
-                    .font(.title2.weight(.medium))
-                    .frame(width: 52, height: 52)
-                    .liquidGlass(in: Circle(), interactive: true)
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .frame(width: 48, height: 48)
             }
             .buttonStyle(.plain)
             .disabled(playerManager.currentEpisode == nil)
-            .opacity(playerManager.currentEpisode == nil ? 0.45 : 1)
+            .opacity(playerManager.currentEpisode == nil ? 0.35 : 1)
 
             Button {
                 if playerManager.currentEpisode == nil {
@@ -248,9 +248,10 @@ struct PlayerView: View {
                 }
             } label: {
                 Image(systemName: playerManager.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .frame(width: 72, height: 72)
-                    .liquidGlass(in: Circle(), interactive: true, tint: .accentColor.opacity(0.20))
+                    .liquidGlass(in: Circle(), interactive: true)
             }
             .buttonStyle(.plain)
 
@@ -258,21 +259,43 @@ struct PlayerView: View {
                 playerManager.seek(by: 15)
             } label: {
                 Image(systemName: "goforward.15")
-                    .font(.title2.weight(.medium))
-                    .frame(width: 52, height: 52)
-                    .liquidGlass(in: Circle(), interactive: true)
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundStyle(.primary)
+                    .frame(width: 48, height: 48)
             }
             .buttonStyle(.plain)
             .disabled(playerManager.currentEpisode == nil)
-            .opacity(playerManager.currentEpisode == nil ? 0.45 : 1)
+            .opacity(playerManager.currentEpisode == nil ? 0.35 : 1)
         }
-        .padding(.vertical, 2)
     }
 
-    // MARK: - Utility Pills (Speed / Shownotes / Test Track)
+    // MARK: - Slim Apple Music-Style Volume Row
 
-    private var utilityPills: some View {
-        HStack(spacing: 10) {
+    private var volumeSliderRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.fill")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Slider(
+                value: Binding(
+                    get: { Double(playerManager.settings.softwareVolume) },
+                    set: { playerManager.applySoftwareVolume(Float($0)) }
+                ),
+                in: 0...1
+            )
+            .tint(.secondary)
+
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Compact Liquid Glass Utility Bar
+
+    private var utilityBar: some View {
+        HStack(spacing: 12) {
             Menu {
                 ForEach(playbackRates, id: \.self) { rate in
                     Button {
@@ -287,14 +310,11 @@ struct PlayerView: View {
                     }
                 }
             } label: {
-                Label(
-                    String(format: "%.2gx", playerManager.settings.playbackRate),
-                    systemImage: "speedometer"
-                )
-                .font(.footnote.weight(.semibold).monospacedDigit())
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .liquidGlassCapsule(interactive: true)
+                Text(String(format: "%.2gx", playerManager.settings.playbackRate))
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .liquidGlassCapsule(interactive: true)
             }
             .buttonStyle(.plain)
 
@@ -302,54 +322,15 @@ struct PlayerView: View {
                 showingShownotes = true
             } label: {
                 Label("Shownotes", systemImage: "text.alignleft")
-                    .font(.footnote.weight(.semibold))
+                    .font(.footnote.weight(.medium))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 9)
                     .liquidGlassCapsule(interactive: true)
             }
             .buttonStyle(.plain)
             .disabled(playerManager.currentEpisode == nil)
-            .opacity(playerManager.currentEpisode == nil ? 0.45 : 1)
-
-            Button {
-                showingQuickImport = true
-            } label: {
-                Label("音源", systemImage: "link")
-                    .font(.footnote.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .liquidGlassCapsule(interactive: true)
-            }
-            .buttonStyle(.plain)
+            .opacity(playerManager.currentEpisode == nil ? 0.4 : 1)
         }
-    }
-
-    // MARK: - Software Volume Card
-
-    private var volumeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("App 音量微调", systemImage: "speaker.wave.2")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(Int((playerManager.settings.softwareVolume * 100).rounded()))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            Slider(
-                value: Binding(
-                    get: { Double(playerManager.settings.softwareVolume) },
-                    set: { playerManager.applySoftwareVolume(Float($0)) }
-                ),
-                in: 0...1
-            )
-            .tint(.secondary)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     // MARK: - Quick Import Sheet
@@ -410,22 +391,25 @@ struct PlayerView: View {
 
     // MARK: - Helpers
 
+    private var compactStatusLabel: String {
+        switch playerManager.interceptionStatus {
+        case .active:
+            return "\(playerManager.routeMonitor.outputName) · 控进度"
+        case .pausedVolumeUnlocked:
+            return "已暂停 · 音量已解锁"
+        case .routeNotMatched:
+            return playerManager.routeMonitor.outputName
+        case .disabledByUser:
+            return "控进度已关闭"
+        }
+    }
+
     private var statusColor: Color {
         switch playerManager.interceptionStatus {
         case .active: return .green
         case .pausedVolumeUnlocked: return .orange
         case .routeNotMatched: return .blue
         case .disabledByUser: return .gray
-        }
-    }
-
-    private var routeSymbol: String {
-        if playerManager.routeMonitor.isAirPodsConnected {
-            return "airpodspro"
-        } else if playerManager.routeMonitor.isBluetoothConnected {
-            return "headphones"
-        } else {
-            return "speaker.wave.2"
         }
     }
 

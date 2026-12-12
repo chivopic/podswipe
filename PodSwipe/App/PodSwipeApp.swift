@@ -18,6 +18,8 @@ struct PodSwipeApp: App {
                     if newPhase == .active {
                         playerManager.attachVolumeViewIfNeeded()
                         playerManager.checkClipboardForSupportedLink()
+                    } else {
+                        playerManager.persistCurrentPositionIfNeeded()
                     }
                 }
         }
