@@ -11,6 +11,7 @@
 [![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
 [![Tests](https://img.shields.io/badge/Tests-20%20Passed-2ea44f)](./PodSwipeTests)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 ---
 
@@ -103,3 +104,7 @@ xcodebuild test \
   App Store 审核指南 2.5.9 禁止修改系统音量控件的默认行为，因此本项目定位为开源自签个人工具。
 - **支持哪些设备？**  
   支持 iOS 17+，开箱适配带滑动调音量功能的 AirPods（如 AirPods Pro 2 / 3）。在「设置 → 蓝牙路由过滤」中切换为「任意蓝牙音频」或「所有输出」后，也可用于其他蓝牙耳机或手机音量键。
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。

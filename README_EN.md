@@ -11,6 +11,7 @@ A native iOS podcast player that lets you seek playback by swiping your AirPods 
 [![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
 [![Tests](https://img.shields.io/badge/Tests-20%20Passed-2ea44f)](./PodSwipeTests)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 ---
 
@@ -103,3 +104,7 @@ See [SPEC.md](./SPEC.md) for the full technical specification.
   App Store Review Guideline 2.5.9 disallows repurposing system volume controls. PodSwipe is distributed as an open-source, zero-dependency project for personal sideloading.
 - **Which headphones are supported?**  
   Requires iOS 17+ and works out of the box with AirPods that support stem volume swipe (e.g. AirPods Pro 2 / 3). You can also switch **Settings → Route Filter** to *Any Bluetooth* or *All Outputs* for other Bluetooth headphones or hardware volume buttons.
+
+## License
+
+Released under the [MIT License](./LICENSE).
