@@ -8,6 +8,7 @@
 
 [Website](https://podswipe.vercel.app) · [简体中文](./README.md) · [English](./README_EN.md)
 
+[![Website](https://img.shields.io/badge/Website-podswipe.vercel.app-0071e3?logo=vercel&logoColor=white)](https://podswipe.vercel.app)
 [![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
