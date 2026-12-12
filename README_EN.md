@@ -6,7 +6,7 @@
 
 **Built for podcast enthusiasts — seek playback effortlessly by swiping your AirPods stem.**
 
-[简体中文](./README.md) · [English](./README_EN.md)
+[Website](https://podswipe.vercel.app) · [简体中文](./README.md) · [English](./README_EN.md)
 
 [![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
