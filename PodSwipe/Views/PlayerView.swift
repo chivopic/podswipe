@@ -162,30 +162,9 @@ struct PlayerView: View {
     }
 
     private var defaultArtworkView: some View {
-        ZStack {
-            LinearGradient(
-                colors: colorScheme == .dark
-                    ? [Color(red: 0.11, green: 0.14, blue: 0.24), Color(red: 0.07, green: 0.09, blue: 0.15)]
-                    : [Color(red: 0.22, green: 0.30, blue: 0.56), Color(red: 0.13, green: 0.18, blue: 0.34)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            Circle()
-                .fill(.cyan.opacity(0.18))
-                .frame(width: 150, height: 150)
-                .blur(radius: 36)
-
-            VStack(spacing: 14) {
-                Image(systemName: "airpodspro")
-                    .font(.system(size: 56, weight: .light))
-                    .foregroundStyle(.white.opacity(0.95))
-
-                Text(playerManager.currentEpisode == nil ? "点击左上角 + 导入播客" : "轻滑耳机柄控进度")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
-            }
-        }
+        Image("BrandArtwork")
+            .resizable()
+            .scaledToFill()
     }
 
     // MARK: - Title & Progress
