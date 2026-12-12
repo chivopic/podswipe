@@ -96,7 +96,11 @@ final class Phase2FeaturesTests: XCTestCase {
     func testLibraryStorePersistenceAndResumePosition() {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("podswipe_test_\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let posURL = tempURL.deletingPathExtension().appendingPathExtension("positions.json")
+        defer {
+            try? FileManager.default.removeItem(at: tempURL)
+            try? FileManager.default.removeItem(at: posURL)
+        }
 
         let audioURL = URL(string: "https://example.com/ep1.mp3")!
         let episode = PodcastEpisode(
@@ -117,7 +121,8 @@ final class Phase2FeaturesTests: XCTestCase {
         let store1 = PodcastLibraryStore(storageURL: tempURL)
         store1.subscribe(show)
         store1.recordPlayedEpisode(episode)
-        store1.savePosition(145.0, duration: 600.0, for: audioURL)
+        store1.savePosition(145.0, duration: 600.0, for: audioURL, immediate: true)
+        store1.flushPendingWritesSync()
 
         // Reload from disk in a brand new instance
         let store2 = PodcastLibraryStore(storageURL: tempURL)
@@ -126,7 +131,46 @@ final class Phase2FeaturesTests: XCTestCase {
         XCTAssertEqual(store2.savedPosition(for: audioURL), 145.0, accuracy: 0.1)
 
         // Reaching near end clears saved position
-        store2.savePosition(598.0, duration: 600.0, for: audioURL)
+        store2.savePosition(598.0, duration: 600.0, for: audioURL, immediate: true)
+        store2.flushPendingWritesSync()
         XCTAssertEqual(store2.savedPosition(for: audioURL), 0)
+    }
+
+    func testApplePodcastsLookupEpisodeFallbackDecoding() throws {
+        let json = """
+        {
+          "resultCount": 2,
+          "results": [
+            {
+              "wrapperType": "track",
+              "kind": "podcast",
+              "collectionId": 1634356920,
+              "collectionName": "张小珺Jùn｜商业访谈录",
+              "artistName": "张小珺",
+              "feedUrl": "https://feed.xyzfm.space/dk4yh3pkpjp3",
+              "artworkUrl600": "https://is1-ssl.mzstatic.com/cover.jpg"
+            },
+            {
+              "wrapperType": "podcastEpisode",
+              "kind": "podcast-episode",
+              "trackName": "160. 齐俊元第二次创业的4小时访谈",
+              "episodeUrl": "https://dts-api.xiaoyuzhoufm.com/track/demo/ep160.m4a",
+              "trackTimeMillis": 16307000,
+              "description": "00:10 开场\\n12:30 创业复盘",
+              "releaseDate": "2026-12-11T00:00:00Z"
+            }
+          ]
+        }
+        """
+
+        let show = try ApplePodcastsService.decodeLookupShow(
+            from: Data(json.utf8),
+            podcastID: 1634356920
+        )
+        XCTAssertEqual(show.title, "张小珺Jùn｜商业访谈录")
+        XCTAssertEqual(show.applePodcastID, 1634356920)
+        XCTAssertEqual(show.episodes.count, 1)
+        XCTAssertEqual(show.episodes[0].duration, 16307, accuracy: 0.1)
+        XCTAssertTrue(show.episodes[0].requiresXiaoyuzhouHeaders)
     }
 }

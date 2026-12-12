@@ -7,6 +7,7 @@ struct PodcastShow: Identifiable, Codable, Equatable, Sendable {
     var summary: String
     var artworkURL: URL?
     var feedURL: URL?
+    var applePodcastID: Int?
     var sourceType: EpisodeSourceType
     var sourcePageURL: URL?
     var episodes: [PodcastEpisode]
@@ -20,6 +21,7 @@ struct PodcastShow: Identifiable, Codable, Equatable, Sendable {
         summary: String = "",
         artworkURL: URL? = nil,
         feedURL: URL? = nil,
+        applePodcastID: Int? = nil,
         sourceType: EpisodeSourceType,
         sourcePageURL: URL? = nil,
         episodes: [PodcastEpisode] = [],
@@ -32,6 +34,7 @@ struct PodcastShow: Identifiable, Codable, Equatable, Sendable {
         self.summary = summary
         self.artworkURL = artworkURL
         self.feedURL = feedURL
+        self.applePodcastID = applePodcastID
         self.sourceType = sourceType
         self.sourcePageURL = sourcePageURL
         self.episodes = episodes

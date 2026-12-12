@@ -5,6 +5,14 @@ struct PodSwipeApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var playerManager = PodcastPlayerManager()
 
+    init() {
+        // Generous URLCache keeps podcast artwork & feed responses instant across sessions.
+        URLCache.shared = URLCache(
+            memoryCapacity: 50 * 1024 * 1024,
+            diskCapacity: 200 * 1024 * 1024
+        )
+    }
+
     var body: some Scene {
         WindowGroup {
             MainTabView(playerManager: playerManager)
@@ -19,7 +27,7 @@ struct PodSwipeApp: App {
                         playerManager.attachVolumeViewIfNeeded()
                         playerManager.checkClipboardForSupportedLink()
                     } else {
-                        playerManager.persistCurrentPositionIfNeeded()
+                        playerManager.persistCurrentPositionIfNeeded(immediate: true)
                     }
                 }
         }
