@@ -63,4 +63,31 @@ final class RSSFeedParserTests: XCTestCase {
         let feedURL = URL(string: "https://example.com/broken.xml")!
         XCTAssertThrowsError(try parser.parse(data: Data("not xml at all".utf8), feedURL: feedURL))
     }
+
+    func testHTML403PageThrowsNonXMLResponse() {
+        let html = "<!doctype html><html lang=\"zh-CN\"><head><title>403 · 无法访问</title></head><body>403 FORBIDDEN</body></html>"
+        let parser = RSSFeedParser()
+        let feedURL = URL(string: "https://feed.xyzfm.space/dk4yh3pkpjp3")!
+        XCTAssertThrowsError(try parser.parse(data: Data(html.utf8), feedURL: feedURL)) { error in
+            XCTAssertEqual(error as? RSSParseError, .nonXMLResponse)
+        }
+    }
+
+    func testSanitizeBOMAndIllegalControlCharacters() throws {
+        let xmlString = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel><title>含控制字符播客</title>
+        <item><title>EP1\u{0008}测试\u{000B}标题</title>
+        <enclosure url="https://example.com/ep1.mp3" type="audio/mpeg"/></item>
+        </channel></rss>
+        """
+        var raw = Data([0xEF, 0xBB, 0xBF, 0x20, 0x0A]) // UTF-8 BOM + leading whitespace
+        raw.append(Data(xmlString.utf8))
+
+        let parser = RSSFeedParser()
+        let show = try parser.parse(data: raw, feedURL: URL(string: "https://example.com/feed.xml")!)
+        XCTAssertEqual(show.title, "含控制字符播客")
+        XCTAssertEqual(show.episodes.count, 1)
+        XCTAssertEqual(show.episodes[0].title, "EP1测试标题")
+    }
 }

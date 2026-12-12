@@ -2,6 +2,7 @@ import Foundation
 
 enum RSSParseError: LocalizedError, Equatable {
     case invalidXML
+    case nonXMLResponse
     case missingChannel
     case networkFailure(String)
 
@@ -9,6 +10,8 @@ enum RSSParseError: LocalizedError, Equatable {
         switch self {
         case .invalidXML:
             return "RSS XML 格式无效"
+        case .nonXMLResponse:
+            return "该 RSS 地址返回了网页或访问受限页面，非标准 RSS 源"
         case .missingChannel:
             return "未在 RSS 中找到有效的播客频道信息"
         case .networkFailure(let detail):
@@ -17,10 +20,47 @@ enum RSSParseError: LocalizedError, Equatable {
     }
 }
 
+private actor RSSShowCache {
+    struct Entry {
+        let show: PodcastShow
+        let expiresAt: Date
+    }
+
+    private var entries: [URL: Entry] = [:]
+    private let ttl: TimeInterval = 300 // 5 minutes
+
+    func get(_ url: URL) -> PodcastShow? {
+        guard let entry = entries[url], entry.expiresAt > Date() else {
+            entries.removeValue(forKey: url)
+            return nil
+        }
+        return entry.show
+    }
+
+    func set(_ show: PodcastShow, for url: URL) {
+        entries[url] = Entry(show: show, expiresAt: Date().addingTimeInterval(ttl))
+    }
+
+    func invalidate(_ url: URL) {
+        entries.removeValue(forKey: url)
+    }
+}
+
 struct RSSFeedParser: Sendable {
-    func fetchAndParse(feedURL: URL, session: URLSession = .shared) async throws -> PodcastShow {
+    private static let cache = RSSShowCache()
+
+    func fetchAndParse(
+        feedURL: URL,
+        forceRefresh: Bool = false,
+        session: URLSession = .shared
+    ) async throws -> PodcastShow {
+        if !forceRefresh, let cached = await Self.cache.get(feedURL) {
+            return cached
+        }
+
         var request = URLRequest(url: feedURL)
-        request.setValue(EpisodeLinkParser.mobileSafariUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("PodSwipe/1.0 (iOS Podcast Player)", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 20
 
         let data: Data
@@ -35,12 +75,27 @@ struct RSSFeedParser: Sendable {
             throw RSSParseError.networkFailure("HTTP \(http.statusCode)")
         }
 
-        return try parse(data: data, feedURL: feedURL)
+        // Parse off MainActor so multi-MB RSS feeds never hitch UI scrolling.
+        let show = try await Task.detached(priority: .userInitiated) {
+            try Self.parseSync(data: data, feedURL: feedURL)
+        }.value
+
+        await Self.cache.set(show, for: feedURL)
+        return show
     }
 
     func parse(data: Data, feedURL: URL) throws -> PodcastShow {
+        try Self.parseSync(data: data, feedURL: feedURL)
+    }
+
+    private static func parseSync(data: Data, feedURL: URL) throws -> PodcastShow {
+        if looksLikeHTMLPage(data) {
+            throw RSSParseError.nonXMLResponse
+        }
+
+        let sanitized = sanitizeXMLData(data)
         let delegate = RSSXMLParserDelegate(feedURL: feedURL)
-        let xmlParser = XMLParser(data: data)
+        let xmlParser = XMLParser(data: sanitized)
         xmlParser.delegate = delegate
         xmlParser.shouldProcessNamespaces = false
         let ok = xmlParser.parse()
@@ -48,6 +103,61 @@ struct RSSFeedParser: Sendable {
             throw RSSParseError.invalidXML
         }
         return try delegate.buildShow()
+    }
+
+    /// Detects HTML error/403 pages (e.g. feed.xyzfm.space returning HTTP 200 HTML) quickly from the first 512 bytes.
+    static func looksLikeHTMLPage(_ data: Data) -> Bool {
+        let prefix = data.prefix(512)
+        guard let head = String(data: prefix, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return false
+        }
+        return head.hasPrefix("<!doctype html") || head.hasPrefix("<html")
+    }
+
+    /// Strips UTF-8 BOM, leading whitespace before `<?xml` / `<rss`, and illegal XML 1.0 control characters
+    /// with a zero-copy fast path when the feed is already clean.
+    static func sanitizeXMLData(_ data: Data) -> Data {
+        guard !data.isEmpty else { return data }
+
+        var startIndex = data.startIndex
+        // Strip UTF-8 BOM (EF BB BF)
+        if data.count >= 3,
+           data[startIndex] == 0xEF,
+           data[data.index(startIndex, offsetBy: 1)] == 0xBB,
+           data[data.index(startIndex, offsetBy: 2)] == 0xBF {
+            startIndex = data.index(startIndex, offsetBy: 3)
+        }
+        // Skip leading ASCII whitespace before XML declaration
+        while startIndex < data.endIndex {
+            let b = data[startIndex]
+            if b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 {
+                startIndex = data.index(after: startIndex)
+            } else {
+                break
+            }
+        }
+
+        // Fast scan for illegal XML 1.0 control bytes (0x00–0x08, 0x0B, 0x0C, 0x0E–0x1F)
+        var hasIllegalControl = false
+        for byte in data[startIndex...] {
+            if byte < 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0D {
+                hasIllegalControl = true
+                break
+            }
+        }
+
+        if !hasIllegalControl {
+            return startIndex == data.startIndex ? data : data.subdata(in: startIndex..<data.endIndex)
+        }
+
+        var cleaned = Data()
+        cleaned.reserveCapacity(data.distance(from: startIndex, to: data.endIndex))
+        for byte in data[startIndex...] {
+            if byte >= 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D {
+                cleaned.append(byte)
+            }
+        }
+        return cleaned
     }
 
     static func parseDuration(_ raw: String) -> TimeInterval {
@@ -95,7 +205,8 @@ private final class RSSXMLParserDelegate: NSObject, XMLParserDelegate {
 
     var episodes: [PodcastEpisode] = []
 
-    private static let rfc2822Formatters: [DateFormatter] = {
+    // Instance-local formatters avoid cross-thread lock contention when parsing on background threads.
+    private let dateFormatters: [DateFormatter] = {
         let formats = [
             "EEE, dd MMM yyyy HH:mm:ss Z",
             "EEE, dd MMM yyyy HH:mm:ss zzz",
@@ -261,7 +372,7 @@ private final class RSSXMLParserDelegate: NSObject, XMLParserDelegate {
     }
 
     private func parseDate(_ raw: String) -> Date? {
-        for formatter in Self.rfc2822Formatters {
+        for formatter in dateFormatters {
             if let date = formatter.date(from: raw) {
                 return date
             }

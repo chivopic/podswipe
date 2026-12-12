@@ -52,6 +52,7 @@ final class PodcastPlayerManager {
     @ObservationIgnored private let feedbackSynth = SeekFeedbackSynthesizer()
     @ObservationIgnored private let linkParser = EpisodeLinkParser()
     @ObservationIgnored private let rssParser = RSSFeedParser()
+    @ObservationIgnored private let applePodcastsService = ApplePodcastsService()
 
     @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
     @ObservationIgnored private nonisolated(unsafe) var itemStatusObservation: NSKeyValueObservation?
@@ -148,27 +149,46 @@ final class PodcastPlayerManager {
     }
 
     func fetchShowFromAppleResult(_ result: ApplePodcastSearchResult) async throws -> PodcastShow {
-        guard let feedURL = result.resolvedFeedURL else {
-            throw ApplePodcastsError.feedNotFound
+        if let feedURL = result.resolvedFeedURL {
+            do {
+                var show = try await rssParser.fetchAndParse(feedURL: feedURL)
+                show.sourceType = .applePodcasts
+                show.applePodcastID = result.collectionId
+                if show.artworkURL == nil {
+                    show.artworkURL = result.resolvedArtworkURL
+                }
+                if show.author.isEmpty {
+                    show.author = result.artistName
+                }
+                return show
+            } catch {
+                appendLog(.parser, "RSS 拉取受限（\(error.localizedDescription)），自动切换 Apple Podcasts 官方单集源")
+            }
         }
-        var show = try await rssParser.fetchAndParse(feedURL: feedURL)
-        show.sourceType = .applePodcasts
-        if show.artworkURL == nil {
-            show.artworkURL = result.resolvedArtworkURL
-        }
-        if show.author.isEmpty {
-            show.author = result.artistName
-        }
-        return show
+        return try await applePodcastsService.fetchShowEpisodes(
+            podcastID: result.collectionId,
+            fallbackResult: result
+        )
     }
 
     func refreshShow(_ show: PodcastShow) async throws -> PodcastShow {
         let refreshed: PodcastShow
         if let feedURL = show.feedURL {
-            var parsed = try await rssParser.fetchAndParse(feedURL: feedURL)
-            parsed.sourceType = show.sourceType
-            parsed.sourcePageURL = show.sourcePageURL
-            refreshed = parsed
+            do {
+                var parsed = try await rssParser.fetchAndParse(feedURL: feedURL, forceRefresh: true)
+                parsed.sourceType = show.sourceType
+                parsed.sourcePageURL = show.sourcePageURL
+                parsed.applePodcastID = show.applePodcastID
+                refreshed = parsed
+            } catch {
+                if let appleID = show.applePodcastID {
+                    refreshed = try await applePodcastsService.fetchShowEpisodes(podcastID: appleID)
+                } else {
+                    throw error
+                }
+            }
+        } else if let appleID = show.applePodcastID {
+            refreshed = try await applePodcastsService.fetchShowEpisodes(podcastID: appleID)
         } else if let pageURL = show.sourcePageURL,
                   EpisodeLinkParser.isXiaoyuzhouPodcastURL(pageURL) {
             let content = try await linkParser.resolveContent(input: pageURL.absoluteString)
@@ -185,6 +205,7 @@ final class PodcastPlayerManager {
         merged.author = refreshed.author.isEmpty ? show.author : refreshed.author
         merged.summary = refreshed.summary.isEmpty ? show.summary : refreshed.summary
         merged.artworkURL = refreshed.artworkURL ?? show.artworkURL
+        merged.applePodcastID = refreshed.applePodcastID ?? show.applePodcastID
         merged.episodes = refreshed.episodes
         merged.lastRefreshedAt = Date()
         libraryStore.updateShow(merged)
@@ -338,7 +359,7 @@ final class PodcastPlayerManager {
     func pause() {
         player.pause()
         isPlaying = false
-        persistCurrentPositionIfNeeded()
+        persistCurrentPositionIfNeeded(immediate: true)
         updateNowPlayingInfo()
         appendLog(.player, "已暂停")
         refreshInterceptionState()
@@ -427,9 +448,9 @@ final class PodcastPlayerManager {
 
     // MARK: - Private Setup
 
-    func persistCurrentPositionIfNeeded() {
+    func persistCurrentPositionIfNeeded(immediate: Bool = false) {
         guard let episode = currentEpisode, pendingInitialSeek == nil else { return }
-        libraryStore.savePosition(currentTime, duration: duration, for: episode.audioURL)
+        libraryStore.savePosition(currentTime, duration: duration, for: episode.audioURL, immediate: immediate)
     }
 
     private func wireCallbacks() {

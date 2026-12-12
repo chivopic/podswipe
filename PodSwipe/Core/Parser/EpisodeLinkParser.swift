@@ -101,22 +101,29 @@ struct EpisodeLinkParser: Sendable {
             return .show(show)
         }
 
-        // 4. Apple Podcasts link -> lookup RSS -> parse show
+        // 4. Apple Podcasts link -> try RSS first, fall back to Apple official episode lookup API
         if ApplePodcastsService.isApplePodcastsURL(url) {
-            guard let podcastID = ApplePodcastsService.extractPodcastID(from: url) else {
+            guard let podcastID = ApplePodcastsService.extractPodcastID(from: url),
+                  let numericID = Int(podcastID) else {
                 throw ApplePodcastsError.invalidPodcastURL
             }
             let result = try await applePodcastsService.lookup(podcastID: podcastID, session: session)
-            guard let feedURL = result.resolvedFeedURL else {
-                throw ApplePodcastsError.feedNotFound
+            if let feedURL = result.resolvedFeedURL,
+               var show = try? await rssParser.fetchAndParse(feedURL: feedURL, session: session) {
+                show.sourceType = .applePodcasts
+                show.sourcePageURL = url
+                show.applePodcastID = numericID
+                if show.artworkURL == nil {
+                    show.artworkURL = result.resolvedArtworkURL
+                }
+                return .show(show)
             }
-            var show = try await rssParser.fetchAndParse(feedURL: feedURL, session: session)
-            show.sourceType = .applePodcasts
-            show.sourcePageURL = url
-            if show.artworkURL == nil {
-                show.artworkURL = result.resolvedArtworkURL
-            }
-            return .show(show)
+            let fallbackShow = try await applePodcastsService.fetchShowEpisodes(
+                podcastID: numericID,
+                fallbackResult: result,
+                session: session
+            )
+            return .show(fallbackShow)
         }
 
         // 5. Generic RSS / XML feed

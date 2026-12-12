@@ -5,17 +5,8 @@ struct ShownotesSheetView: View {
     let onJumpToTimestamp: (TimeInterval) -> Void
 
     @Environment(\.dismiss) private var dismiss
-
-    private var timestamps: [ShownotesTimestampMatch] {
-        guard let notes = episode.shownotes else { return [] }
-        return ShownotesTimestampParser.extractTimestamps(from: notes)
-    }
-
-    private var plainText: String {
-        guard let notes = episode.shownotes else { return "暂无单集简介" }
-        let stripped = ShownotesTimestampParser.stripHTML(notes)
-        return stripped.isEmpty ? "暂无单集简介" : stripped
-    }
+    @State private var timestamps: [ShownotesTimestampMatch] = []
+    @State private var plainText: String = ""
 
     var body: some View {
         NavigationStack {
@@ -47,7 +38,7 @@ struct ShownotesSheetView: View {
                 }
 
                 Section("完整 Shownotes") {
-                    Text(plainText)
+                    Text(plainText.isEmpty ? "暂无单集简介" : plainText)
                         .font(.subheadline)
                         .textSelection(.enabled)
                         .padding(.vertical, 4)
@@ -59,6 +50,17 @@ struct ShownotesSheetView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
+            }
+            .task(id: episode.id) {
+                let raw = episode.shownotes ?? ""
+                let parsed = await Task.detached(priority: .userInitiated) {
+                    (
+                        ShownotesTimestampParser.extractTimestamps(from: raw),
+                        ShownotesTimestampParser.stripHTML(raw)
+                    )
+                }.value
+                timestamps = parsed.0
+                plainText = parsed.1
             }
         }
     }
