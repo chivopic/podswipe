@@ -1,127 +1,99 @@
-<div align="center">
+# PodSwipe
 
-# 🎧 PodSwipe
-
-**Swipe your AirPods stem. Skip the ads. Stay in the flow.**  
-*Turn your AirPods Pro volume swipe into an eyes-free podcast seek bar.*
+A native iOS podcast player that lets you seek playback by swiping your AirPods stem.
 
 [简体中文](./README.md) · [English](./README_EN.md)
 
-[![Platform](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
-[![Swift](https://img.shields.io/badge/Swift-Pure%20Native-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
-[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-2ea44f)](https://github.com/chivopic/podswipe)
-[![Tests](https://img.shields.io/badge/Tests-20%20Passed-brightgreen)](./PodSwipeTests)
-[![Verified](https://img.shields.io/badge/Verified-AirPods%20Pro%203-1f6feb)](https://github.com/chivopic/podswipe)
-
-</div>
+[![iOS 17+](https://img.shields.io/badge/iOS-17%2B-000000?logo=apple&logoColor=white)](https://github.com/chivopic/podswipe)
+[![SwiftUI](https://img.shields.io/badge/SwiftUI-Zero%20Dependencies-F05138?logo=swift&logoColor=white)](https://github.com/chivopic/podswipe)
+[![Tests](https://img.shields.io/badge/Tests-20%20Passed-2ea44f)](./PodSwipeTests)
 
 ---
 
-## Why PodSwipe?
+## Overview
 
-We've all been there: you're walking, commuting, or washing dishes while listening to a podcast. A 2-minute sponsor read starts—or you miss a great quote—and you have to pull out your phone, wake the screen, and scrub the timeline (or awkwardly double/triple-press the stem).
+AirPods Pro support capacitive stem swipes for volume control, but iOS does not expose an API to remap that gesture. Skipping sponsor reads or rewinding a few seconds while listening to podcasts still requires pulling out your phone or multi-pressing the stem.
 
-The capacitive swipe gesture on AirPods Pro feels effortless, yet Apple locks it strictly to system volume—and commercial podcast apps can't repurpose it due to App Store Guideline 2.5.9.
+PodSwipe is built with pure SwiftUI, AVFoundation, and MediaPlayer with zero third-party dependencies. It maps AirPods stem swipes to forward/backward seeking during playback and automatically restores normal volume control whenever playback is paused. No jailbreak required—sign and install with a free personal Apple ID via Xcode.
 
-**PodSwipe** is a free, open-source, zero-dependency native iOS podcast player built for personal sideloading. Keep your iPhone locked in your pocket: swipe up on your AirPods stem to skip forward, swipe down to rewind.
+## Features
 
----
+- **Stem Swipe Seeking**: Defaults to `±15s` per swipe; optionally supports consecutive-swipe acceleration (`15s → 30s → 60s → 120s`) with instant reset on reverse direction.
+- **Pause to Unlock Volume**: Swiping seeks while playing; single-pressing the stem to pause immediately restores normal system volume control, and resuming locks onto the new volume baseline.
+- **Lock-Screen Background Support**: Works while locked in your pocket, tuned specifically for AirPods Pro 3's `5%` volume step to avoid drift or runaway feedback loops.
+- **Audio Feedback**: Plays subtle synthesized chimes (ascending for forward, descending for rewind), toggleable in Settings.
+- **Flexible Sources**:
+  - Built-in Apple Podcasts search and link-to-RSS lookup;
+  - Full RSS 2.0 / iTunes XML feed parsing;
+  - Xiaoyuzhou single episode & multi-episode show import;
+  - Automatic clipboard detection banner when returning to the app.
+- **Daily Player Essentials**: Local subscription library, automatic resume position, `0.8x–2.5x` playback speed, clickable Shownotes timestamps, live diagnostics chart, and an offline 10-minute test track.
 
-## What It Feels Like
+## How It Works
 
-- **🎯 Effortless Stem Seeking**: Swipe up to jump **+15s**, swipe down to jump **-15s** (optional consecutive-swipe acceleration `15s → 30s → 60s → 120s` with instant reverse-reset is available in Settings).
-- **🔊 Need to Change Volume? Just Pause**: Single-press the stem to pause, and swiping immediately adjusts system volume as usual. Press play again, and PodSwipe locks onto your new volume level seamlessly.
-- **🔒 Rock-Solid in the Background**: Tuned on real **AirPods Pro 3** hardware. Works with your screen locked in your pocket—dozens of swipes in a row with zero volume drift and zero runaway loops.
-- **🎵 Subtle Eyes-Free Audio Cues**: A soft ascending chime on skip forward and descending chime on rewind—instant confirmation without looking at your screen.
-- **🎙️ No Account Required**:
-  - Built-in **Apple Podcasts search** (search any public show and subscribe in one tap);
-  - Full **RSS 2.0 / iTunes XML** support, **Apple Podcasts link-to-RSS**, direct audio URLs, and **Xiaoyuzhou** episode & show imports;
-  - Automatic **clipboard banner** when returning to the app with a podcast link copied.
-- **📚 Daily-Driver Essentials**: Local podcast library, automatic resume position, `0.8x–2.5x` playback speed, and **clickable Shownotes timestamps** (`mm:ss` / `hh:mm:ss`).
+1. Observes changes to `AVAudioSession.outputVolume` via KVO during active playback.
+2. When volume steps up or down, seeks `AVPlayer` forward or backward and plays a short chime.
+3. After a `40ms` delay, silently restores system volume back to the baseline using a persistent, nearly transparent `MPVolumeView` (`alpha = 0.01`) mounted on the key `UIWindow`, while a `250ms` suppression window ignores the rebound's own KVO events.
+4. Clamps the baseline volume to `[20%, 80%]` upon activation so swipes are never blocked at `0%` or `100%`.
 
----
+## Installation
 
-## How It Works (In Plain English)
+Requires a Mac with **Xcode**, a USB cable, and any free personal Apple ID (no paid developer account needed).
 
-Think of iOS system volume as a **spring-loaded joystick**:
+1. **Clone or Download**
+   - Click `Code` → `Download ZIP` and unzip (or run `git clone https://github.com/chivopic/podswipe.git`).
+   - Open `PodSwipe.xcodeproj` in Xcode.
 
-1. While a podcast is playing, you **swipe up** on your AirPods stem. iOS nudges the volume up by one step.
-2. PodSwipe notices the change in the background, immediately **seeks forward 15 seconds**, and plays a gentle chime.
-3. Moments later, PodSwipe **silently springs the volume right back** to where it started—so your listening loudness never drifts, and you can keep swiping indefinitely.
-4. **Pause playback**, and the spring disengages so you can adjust real volume normally.
+2. **Configure Signing**
+   - Select the top `PodSwipe` project in the sidebar → choose the `PodSwipe` target → open `Signing & Capabilities`.
+   - Click `Add Account...` next to `Team`, sign in with your Apple ID, and select your `Personal Team`.
+   - If `Bundle Identifier` reports a conflict, change `com.podswipe.app` to a unique identifier (e.g. `com.yourname.podswipe`).
 
-<details>
-<summary>👨‍💻 Technical Architecture (Click to expand)</summary>
+3. **Build & Run on iPhone**
+   - Connect and unlock your iPhone (tap **Trust** if prompted).
+   - Switch the device selector at the top center of Xcode from the Simulator to your **physical iPhone**.
+   - Press `▶` (`⌘ + R`) to build and install:
+     - If macOS prompts for `codesign` keychain access, enter your **Mac login password** and click **Always Allow**.
+     - If prompted about Developer Mode, enable **Settings → Privacy & Security → Developer Mode** on your iPhone, reboot, and run again.
+     - If iOS reports an untrusted developer certificate, trust it under **Settings → General → VPN & Device Management**.
 
-```mermaid
-flowchart LR
-    A["AirPods Stem Swipe Up<br/>System Volume +5%"] --> B["AVAudioSession.outputVolume<br/>KVO Observer"]
-    B --> C{"SwipeGestureStateMachine<br/>In Suppression Window?"}
-    C -- "Yes (Self-Rebound)" --> D["Ignore Silently<br/>Prevents Feedback Loop"]
-    C -- "No (User Gesture)" --> E["AVPlayer Seek ±15s<br/>+ In-Memory Chime"]
-    E --> F["40ms Delay -> Hidden MPVolumeView<br/>Silent Rebound to Baseline"]
-    F --> G["250ms Suppression Window<br/>Await Rebound Arrival"]
+Once installed, you can unplug the cable and use PodSwipe standalone. Free personal Apple ID profiles expire every 7 days—simply reconnect and press `⌘ + R` to renew without losing subscriptions or playback progress.
+
+## Project Structure
+
+```text
+PodSwipe/
+├── App/          # App entry, foreground clipboard detection, settings persistence
+├── Models/       # Show, episode, gesture config, and diagnostics models
+├── Core/
+│   ├── Gesture/  # SwipeGestureStateMachine, VolumeInterceptor
+│   ├── Audio/    # Player manager, route monitor, chime synth, offline test track
+│   ├── Parser/   # Apple Podcasts API, RSS parser, Xiaoyuzhou parser, timestamps
+│   └── Storage/  # Local library & resume position store
+└── Views/        # Player, Library, Discover, Show Detail, Shownotes, Diagnostics, Settings
+PodSwipeTests/    # 20 XCTest unit tests
 ```
 
-- 100% native **SwiftUI + AVFoundation + MediaPlayer**, **zero third-party dependencies**.
-- Baseline volume is clamped to `[20%, 80%]` (aligned with AirPods Pro 3's `5%` hardware step) to prevent deadlocks at `0%` or `100%`.
-- A single persistent `MPVolumeView` (`alpha = 0.01`, `isHidden = false`) stays mounted on the key `UIWindow` so background rebound stays active while locked.
+Run unit tests:
 
-</details>
-
----
-
-## Install on Your iPhone in 3 Minutes
-
-> All you need is a Mac with **Xcode**, a USB cable, and a **free personal Apple ID** (no $99 developer account, no jailbreak).
-
-### 1. Download & Open
-- Click **`Code` → `Download ZIP`** and unzip (or run `git clone https://github.com/chivopic/podswipe.git`).
-- Double-click **`PodSwipe.xcodeproj`** to open it in Xcode.
-
-### 2. Sign With Your Free Apple ID
-1. Click the blue **`PodSwipe`** project icon at the top of the left sidebar.
-2. Select **`PodSwipe`** under `TARGETS` → open the **`Signing & Capabilities`** tab.
-3. Next to **`Team`**, click `Add Account...`, sign in with any personal Apple ID, and select your `(Personal Team)`.
-4. If **`Bundle Identifier`** shows a red warning, change `com.podswipe.app` to something unique (e.g. `com.yourname.podswipe`).
-
-### 3. Build & Install to Your iPhone
-1. Plug in your iPhone and unlock it (tap **Trust** if prompted).
-2. **Important**: Click the device selector at the top center of Xcode (it may default to a Simulator like `iPhone ...`) and switch it to **your physical iPhone**.
-3. Click the **`▶`** Run button (or press `⌘ + R`).
-   - If macOS asks **`codesign wants to access your keychain`**: enter your **Mac login password** (not your Apple ID password) and click **Always Allow**.
-   - First time sideloading? Enable **Settings → Privacy & Security → Developer Mode** on your iPhone (requires one quick reboot), then press **`▶`** again.
-   - If iOS says the developer certificate is untrusted: go to **Settings → General → VPN & Device Management**, tap your account, and tap **Trust**.
-
-### 4. Unplug & Enjoy!
-Once installed, **unplug your cable**—PodSwipe runs completely standalone on your iPhone. Open **Discover**, search your favorite podcast, put on your AirPods, and swipe away!
-
-> 💡 Free personal Apple ID signatures last **7 days**. When it expires, simply reconnect to Xcode and press `⌘ + R` to renew in seconds—your subscriptions and playback positions stay intact.
-
----
-
-## Roadmap
-
-See [SPEC.md](./SPEC.md) for the full design specification.
-
-- [x] **Phase 1 — Hardware Core MVP**: Pure Swift gesture state machine, lock-screen background rebound, AirPods route filtering, synthesized chimes, offline segmented test track, live diagnostics chart.
-- [x] **Phase 2 — Daily Podcast Player**: Apple Podcasts search & link-to-RSS, full RSS 2.0 XML parser, Xiaoyuzhou episode & show import, persistent library, resume position, playback speed (`0.8x–2.5x`), clickable Shownotes timestamps, clipboard auto-detect banner.
-- [ ] **Phase 3 — Power Features**: Offline episode downloads, iOS Share Extension, `AppIntents` (Action Button / Shortcuts), sleep timer, OPML import/export.
-
----
-
-## FAQ
-
-**Why isn't PodSwipe on the App Store?**  
-App Store Review Guideline 2.5.9 prohibits repurposing system volume controls. Keeping PodSwipe open-source and zero-dependency lets you build and install it directly on your own iPhone.
-
-**Which headphones are supported?**  
-Any AirPods with capacitive stem volume swipe (AirPods Pro 2 / AirPods Pro 3) work out of the box. You can also switch **Settings → Route Filter** to *Any Bluetooth* or *All Outputs* to use other Bluetooth headphones or iPhone's physical volume buttons.
-
-**Running Unit Tests**
 ```bash
 xcodebuild test \
   -project PodSwipe.xcodeproj \
   -scheme PodSwipe \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
+
+## Roadmap
+
+See [SPEC.md](./SPEC.md) for the full technical specification.
+
+- [x] **Phase 1**: Pure Swift gesture state machine, background rebound, AirPods route filter, audio chimes, offline test track, real-time diagnostics
+- [x] **Phase 2**: Apple Podcasts search & RSS lookup, RSS 2.0 XML parser, Xiaoyuzhou multi-episode import, local library, resume position, playback speed, clickable Shownotes timestamps, clipboard banner
+- [ ] **Phase 3**: Offline episode downloads, iOS Share Extension, AppIntents (Shortcuts / Action Button), sleep timer, OPML import/export
+
+## FAQ
+
+- **Why isn't it on the App Store?**  
+  App Store Review Guideline 2.5.9 disallows repurposing system volume controls. PodSwipe is distributed as an open-source, zero-dependency project for personal sideloading.
+- **Which headphones are supported?**  
+  Requires iOS 17+ and works out of the box with AirPods that support stem volume swipe (e.g. AirPods Pro 2 / 3). You can also switch **Settings → Route Filter** to *Any Bluetooth* or *All Outputs* for other Bluetooth headphones or hardware volume buttons.
