@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="./PodSwipe/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="88" alt="PodSwipe App Icon" />
+</p>
+
 # PodSwipe
 
 A native iOS podcast player that lets you seek playback by swiping your AirPods stem.

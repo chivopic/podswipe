@@ -123,7 +123,7 @@ struct DiscoverView: View {
                 if isResolvingShow {
                     ProgressView("正在拉取节目 RSS…")
                         .padding(18)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
             }
             .navigationDestination(item: $selectedShow) { show in

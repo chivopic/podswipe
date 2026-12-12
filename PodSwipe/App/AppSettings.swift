@@ -1,5 +1,30 @@
 import Foundation
 import Observation
+import SwiftUI
+
+enum AppAppearance: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
 
 @MainActor
 @Observable
@@ -15,6 +40,7 @@ final class AppSettings {
         static let reboundSuppressionWindow = "podswipe.reboundSuppressionWindow"
         static let softwareVolume = "podswipe.softwareVolume"
         static let playbackRate = "podswipe.playbackRate"
+        static let appearance = "podswipe.appearance"
     }
 
     private let defaults: UserDefaults
@@ -62,6 +88,10 @@ final class AppSettings {
 
     var playbackRate: Float {
         didSet { defaults.set(playbackRate, forKey: Keys.playbackRate) }
+    }
+
+    var appearance: AppAppearance {
+        didSet { defaults.set(appearance.rawValue, forKey: Keys.appearance) }
     }
 
     var gestureConfig: GestureConfig {
@@ -112,5 +142,12 @@ final class AppSettings {
 
         let savedRate = defaults.float(forKey: Keys.playbackRate)
         self.playbackRate = (0.5...3.0).contains(savedRate) ? savedRate : 1.0
+
+        if let rawAppearance = defaults.string(forKey: Keys.appearance),
+           let parsedAppearance = AppAppearance(rawValue: rawAppearance) {
+            self.appearance = parsedAppearance
+        } else {
+            self.appearance = .system
+        }
     }
 }

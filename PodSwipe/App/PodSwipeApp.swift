@@ -8,6 +8,7 @@ struct PodSwipeApp: App {
     var body: some Scene {
         WindowGroup {
             MainTabView(playerManager: playerManager)
+                .preferredColorScheme(playerManager.settings.appearance.colorScheme)
                 .task {
                     // Ensure hidden MPVolumeView is mounted on the key UIWindow once the scene is live.
                     playerManager.attachVolumeViewIfNeeded()

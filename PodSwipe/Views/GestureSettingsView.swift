@@ -6,6 +6,21 @@ struct GestureSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("外观") {
+                    Picker(
+                        "主题模式",
+                        selection: Binding(
+                            get: { playerManager.settings.appearance },
+                            set: { playerManager.settings.appearance = $0 }
+                        )
+                    ) {
+                        ForEach(AppAppearance.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section("核心开关") {
                     Toggle(
                         "启用滑动控进度",

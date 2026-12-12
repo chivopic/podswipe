@@ -8,26 +8,45 @@ struct PlayerView: View {
     @State private var isScrubbing: Bool = false
     @State private var scrubValue: TimeInterval = 0
     @State private var showingShownotes: Bool = false
+    @State private var showingQuickImport: Bool = false
+
+    @Environment(\.colorScheme) private var colorScheme
 
     private let playbackRates: [Float] = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5]
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    statusCapsule
-                    episodeCard
-                    progressSection
-                    transportControls
-                    quickToolsRow
-                    softwareVolumeSection
-                    sourceLoaderSection
+            ZStack {
+                AmbientBackdrop()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 24) {
+                        statusHeader
+                        artworkHero
+                        titleBlock
+                        progressSection
+                        transportDeck
+                        utilityPills
+                        volumeCard
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
                 }
-                .padding()
             }
             .navigationTitle("PodSwipe")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingQuickImport = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.body.weight(.semibold))
+                    }
+                    .accessibilityLabel("导入链接或加载测试音轨")
+                }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Toggle(
                         "控进度",
@@ -54,104 +73,145 @@ struct PlayerView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingQuickImport) {
+                quickImportSheet
+            }
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Status Pill & Seek Toast
 
-    private var statusCapsule: some View {
-        VStack(spacing: 8) {
+    private var statusHeader: some View {
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(statusColor)
-                    .frame(width: 10, height: 10)
+                    .frame(width: 8, height: 8)
+                    .shadow(color: statusColor.opacity(0.6), radius: 4)
+
                 Text(playerManager.interceptionStatus.badgeText)
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(playerManager.routeMonitor.outputName)
+                    .font(.footnote.weight(.medium))
+
+                Spacer(minLength: 8)
+
+                Label(playerManager.routeMonitor.outputName, systemImage: routeSymbol)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(statusColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 9)
+            .liquidGlassCapsule(tint: statusColor.opacity(0.22))
 
             if let action = playerManager.recentSeekAction {
                 HStack(spacing: 8) {
                     Image(systemName: action.direction == .forward ? "goforward" : "gobackward")
+                        .font(.footnote.weight(.bold))
                     Text("\(action.direction.displayName) \(action.formattedDelta)")
-                        .font(.headline.monospacedDigit())
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
                     if playerManager.settings.customSteps.count > 1 {
-                        Text("第 \(action.tierNumber) 档 · 连滑 \(action.streakCount) 次")
+                        Text("· \(action.tierNumber)档")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.tint.opacity(0.14), in: Capsule())
-                .transition(.scale.combined(with: .opacity))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .liquidGlassCapsule(tint: .accentColor.opacity(0.25))
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
         }
-        .animation(.snappy, value: playerManager.recentSeekAction)
+        .animation(.snappy(duration: 0.25), value: playerManager.recentSeekAction)
     }
 
-    private var episodeCard: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(
-                        LinearGradient(
-                            colors: [.indigo.opacity(0.85), .blue.opacity(0.65)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(height: 150)
+    // MARK: - Artwork Hero
 
-                if let artworkURL = playerManager.currentEpisode?.artworkURL {
-                    AsyncImage(url: artworkURL) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Image(systemName: "airpodspro")
-                            .font(.system(size: 52))
-                            .foregroundStyle(.white.opacity(0.9))
-                    }
-                    .frame(height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "airpodspro")
-                            .font(.system(size: 48))
-                            .foregroundStyle(.white)
-                        Text(playerManager.currentEpisode == nil ? "前往「发现」找播客，或点下方加载测试音轨" : "滑动耳机柄上下控进度")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.85))
+    private var artworkHero: some View {
+        ZStack {
+            if let artworkURL = playerManager.currentEpisode?.artworkURL {
+                AsyncImage(url: artworkURL) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    default:
+                        defaultArtworkView
                     }
                 }
+                .frame(width: 248, height: 248)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(.white.opacity(colorScheme == .dark ? 0.14 : 0.45), lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 28, y: 16)
+            } else {
+                defaultArtworkView
+                    .frame(width: 248, height: 248)
+                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .strokeBorder(.white.opacity(colorScheme == .dark ? 0.16 : 0.5), lineWidth: 0.75)
+                    )
+                    .shadow(color: .indigo.opacity(colorScheme == .dark ? 0.28 : 0.18), radius: 28, y: 14)
             }
+        }
+        .scaleEffect(playerManager.isPlaying ? 1.0 : 0.94)
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: playerManager.isPlaying)
+    }
 
-            VStack(spacing: 4) {
-                Text(playerManager.currentEpisode?.title ?? "未加载单集")
-                    .font(.title3.weight(.bold))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
+    private var defaultArtworkView: some View {
+        ZStack {
+            LinearGradient(
+                colors: colorScheme == .dark
+                    ? [Color(red: 0.11, green: 0.14, blue: 0.24), Color(red: 0.07, green: 0.09, blue: 0.15)]
+                    : [Color(red: 0.22, green: 0.30, blue: 0.56), Color(red: 0.13, green: 0.18, blue: 0.34)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
 
-                Text(playerManager.currentEpisode?.podcastName ?? "PodSwipe 播客播放器")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
+            Circle()
+                .fill(.cyan.opacity(0.18))
+                .frame(width: 150, height: 150)
+                .blur(radius: 36)
+
+            VStack(spacing: 14) {
+                Image(systemName: "airpodspro")
+                    .font(.system(size: 56, weight: .light))
+                    .foregroundStyle(.white.opacity(0.95))
+
+                Text(playerManager.currentEpisode == nil ? "点击左上角 + 导入播客" : "轻滑耳机柄控进度")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.75))
             }
+        }
+    }
+
+    // MARK: - Title & Progress
+
+    private var titleBlock: some View {
+        VStack(spacing: 6) {
+            Text(playerManager.currentEpisode?.title ?? "未在播放")
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+
+            Text(playerManager.currentEpisode?.podcastName ?? "前往「发现」搜索播客，或点击左上角 +")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
 
             if let error = playerManager.errorMessage {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
+                    .padding(.top, 2)
             }
         }
+        .padding(.horizontal, 8)
     }
 
     private var progressSection: some View {
@@ -162,9 +222,7 @@ struct PlayerView: View {
             Slider(
                 value: Binding(
                     get: { min(displayedTime, total) },
-                    set: { newValue in
-                        scrubValue = newValue
-                    }
+                    set: { scrubValue = $0 }
                 ),
                 in: 0...total,
                 onEditingChanged: { editing in
@@ -174,27 +232,34 @@ struct PlayerView: View {
                     }
                 }
             )
+            .tint(.primary)
             .disabled(playerManager.currentEpisode == nil)
 
             HStack {
                 Text(formatTime(displayedTime))
                 Spacer()
-                Text(formatTime(playerManager.duration))
+                Text("-\(formatTime(max(playerManager.duration - displayedTime, 0)))")
             }
-            .font(.caption.monospacedDigit())
+            .font(.caption2.weight(.medium).monospacedDigit())
             .foregroundStyle(.secondary)
         }
     }
 
-    private var transportControls: some View {
-        HStack(spacing: 32) {
+    // MARK: - Transport Deck (Liquid Glass)
+
+    private var transportDeck: some View {
+        HStack(spacing: 28) {
             Button {
                 playerManager.seek(by: -15)
             } label: {
                 Image(systemName: "gobackward.15")
-                    .font(.title)
+                    .font(.title2.weight(.medium))
+                    .frame(width: 52, height: 52)
+                    .liquidGlass(in: Circle(), interactive: true)
             }
+            .buttonStyle(.plain)
             .disabled(playerManager.currentEpisode == nil)
+            .opacity(playerManager.currentEpisode == nil ? 0.45 : 1)
 
             Button {
                 if playerManager.currentEpisode == nil {
@@ -203,23 +268,32 @@ struct PlayerView: View {
                     playerManager.togglePlayPause()
                 }
             } label: {
-                Image(systemName: playerManager.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 62))
+                Image(systemName: playerManager.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 28, weight: .semibold))
+                    .frame(width: 72, height: 72)
+                    .liquidGlass(in: Circle(), interactive: true, tint: .accentColor.opacity(0.20))
             }
+            .buttonStyle(.plain)
 
             Button {
                 playerManager.seek(by: 15)
             } label: {
                 Image(systemName: "goforward.15")
-                    .font(.title)
+                    .font(.title2.weight(.medium))
+                    .frame(width: 52, height: 52)
+                    .liquidGlass(in: Circle(), interactive: true)
             }
+            .buttonStyle(.plain)
             .disabled(playerManager.currentEpisode == nil)
+            .opacity(playerManager.currentEpisode == nil ? 0.45 : 1)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
-    private var quickToolsRow: some View {
-        HStack(spacing: 12) {
+    // MARK: - Utility Pills (Speed / Shownotes / Test Track)
+
+    private var utilityPills: some View {
+        HStack(spacing: 10) {
             Menu {
                 ForEach(playbackRates, id: \.self) { rate in
                     Button {
@@ -235,32 +309,48 @@ struct PlayerView: View {
                 }
             } label: {
                 Label(
-                    String(format: "倍速 %.2gx", playerManager.settings.playbackRate),
+                    String(format: "%.2gx", playerManager.settings.playbackRate),
                     systemImage: "speedometer"
                 )
-                .font(.subheadline.weight(.medium).monospacedDigit())
+                .font(.footnote.weight(.semibold).monospacedDigit())
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.vertical, 10)
+                .liquidGlassCapsule(interactive: true)
             }
+            .buttonStyle(.plain)
 
             Button {
                 showingShownotes = true
             } label: {
                 Label("Shownotes", systemImage: "text.alignleft")
-                    .font(.subheadline.weight(.medium))
+                    .font(.footnote.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.vertical, 10)
+                    .liquidGlassCapsule(interactive: true)
             }
+            .buttonStyle(.plain)
             .disabled(playerManager.currentEpisode == nil)
+            .opacity(playerManager.currentEpisode == nil ? 0.45 : 1)
+
+            Button {
+                showingQuickImport = true
+            } label: {
+                Label("音源", systemImage: "link")
+                    .font(.footnote.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .liquidGlassCapsule(interactive: true)
+            }
+            .buttonStyle(.plain)
         }
     }
 
-    private var softwareVolumeSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    // MARK: - Software Volume Card
+
+    private var volumeCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("App 软件音量微调", systemImage: "speaker.wave.2.fill")
+                Label("App 音量微调", systemImage: "speaker.wave.2")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -268,6 +358,7 @@ struct PlayerView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+
             Slider(
                 value: Binding(
                     get: { Double(playerManager.settings.softwareVolume) },
@@ -275,68 +366,70 @@ struct PlayerView: View {
                 ),
                 in: 0...1
             )
+            .tint(.secondary)
         }
-        .padding(12)
-        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private var sourceLoaderSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("快捷播放")
-                .font(.headline)
+    // MARK: - Quick Import Sheet
 
-            Button {
-                Task { await playerManager.loadBuiltInTestTrack(autoPlay: true) }
-            } label: {
-                HStack {
-                    if playerManager.isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "waveform")
-                    }
-                    Text("加载内置 10 分钟分节测试音轨（离线可用）")
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                }
-                .padding(12)
-                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .disabled(playerManager.isLoading)
+    private var quickImportSheet: some View {
+        NavigationStack {
+            List {
+                Section("粘贴链接直接播放或订阅") {
+                    TextField("粘贴音频直链、RSS、Apple Podcasts 或小宇宙链接…", text: $pasteInput, axis: .vertical)
+                        .lineLimit(2...4)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
 
-            VStack(spacing: 8) {
-                TextField("粘贴音频直链、RSS、Apple Podcasts 或小宇宙链接…", text: $pasteInput, axis: .vertical)
-                    .lineLimit(2...4)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                HStack(spacing: 10) {
-                    Button {
-                        if let clipboard = UIPasteboard.general.string {
-                            pasteInput = clipboard
+                    HStack(spacing: 12) {
+                        Button {
+                            if let clip = UIPasteboard.general.string {
+                                pasteInput = clip
+                            }
+                        } label: {
+                            Label("读取剪贴板", systemImage: "doc.on.clipboard")
+                                .frame(maxWidth: .infinity)
                         }
-                    } label: {
-                        Label("读取剪贴板", systemImage: "doc.on.clipboard")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
+                        .buttonStyle(.bordered)
 
-                    Button {
-                        let text = pasteInput
-                        Task { _ = await playerManager.loadFromPastedInput(text, autoPlay: true) }
-                    } label: {
-                        Label("解析并播放", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
+                        Button {
+                            let text = pasteInput
+                            showingQuickImport = false
+                            Task { _ = await playerManager.loadFromPastedInput(text, autoPlay: true) }
+                        } label: {
+                            Label("解析并播放", systemImage: "play.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pasteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || playerManager.isLoading)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(pasteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || playerManager.isLoading)
+                }
+
+                Section("离线校准") {
+                    Button {
+                        showingQuickImport = false
+                        Task { await playerManager.loadBuiltInTestTrack(autoPlay: true) }
+                    } label: {
+                        Label("加载内置 10 分钟分节测试音轨", systemImage: "waveform")
+                    }
+                    .disabled(playerManager.isLoading)
+                }
+            }
+            .navigationTitle("导入音源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { showingQuickImport = false }
                 }
             }
         }
-        .padding(14)
-        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .presentationDetents([.medium])
     }
+
+    // MARK: - Helpers
 
     private var statusColor: Color {
         switch playerManager.interceptionStatus {
@@ -344,6 +437,16 @@ struct PlayerView: View {
         case .pausedVolumeUnlocked: return .orange
         case .routeNotMatched: return .blue
         case .disabledByUser: return .gray
+        }
+    }
+
+    private var routeSymbol: String {
+        if playerManager.routeMonitor.isAirPodsConnected {
+            return "airpodspro"
+        } else if playerManager.routeMonitor.isBluetoothConnected {
+            return "headphones"
+        } else {
+            return "speaker.wave.2"
         }
     }
 

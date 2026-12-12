@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="./PodSwipe/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="88" alt="PodSwipe App Icon" />
+</p>
+
 # PodSwipe
 
 一款原生 iOS 播客播放器，通过 AirPods 耳机柄上下滑动直接控制播放进度。
