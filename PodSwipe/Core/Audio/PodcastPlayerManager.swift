@@ -176,6 +176,9 @@ final class PodcastPlayerManager {
 
     func play() {
         guard currentEpisode != nil else { return }
+        if duration > 0 && currentTime >= duration - 0.5 {
+            seek(to: 0)
+        }
         activateAudioSession()
         player.play()
         isPlaying = true

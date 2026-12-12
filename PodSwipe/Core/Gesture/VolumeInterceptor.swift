@@ -22,6 +22,7 @@ final class VolumeInterceptor {
     @ObservationIgnored private var stateMachine: SwipeGestureStateMachine
     @ObservationIgnored private nonisolated(unsafe) var volumeObservation: NSKeyValueObservation?
     @ObservationIgnored private var volumeView: MPVolumeView?
+    @ObservationIgnored private nonisolated(unsafe) var reboundApplyTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var reboundTimeoutTask: Task<Void, Never>?
 
     private let maxSamples = 90
@@ -35,6 +36,7 @@ final class VolumeInterceptor {
 
     deinit {
         volumeObservation?.invalidate()
+        reboundApplyTask?.cancel()
         reboundTimeoutTask?.cancel()
     }
 
@@ -84,6 +86,7 @@ final class VolumeInterceptor {
 
     func deactivate(reason: String? = nil) {
         guard isActive || stateMachine.isActive else { return }
+        reboundApplyTask?.cancel()
         reboundTimeoutTask?.cancel()
         stateMachine.deactivate()
         syncPublishedState()
@@ -179,10 +182,12 @@ final class VolumeInterceptor {
             case .reboundSuppressed(_, let target):
                 recordSample(volume: newVolume, baseline: target, suppressed: true)
             case .reboundCompleted(let target):
+                reboundApplyTask?.cancel()
                 reboundTimeoutTask?.cancel()
                 recordSample(volume: newVolume, baseline: target, suppressed: true)
                 onDiagnosticLog?(.volume, String(format: "回弹到位 %.3f，解除抑制", target))
             case .reboundTimedOut(let adopted):
+                reboundApplyTask?.cancel()
                 reboundTimeoutTask?.cancel()
                 recordSample(volume: newVolume, baseline: adopted, suppressed: true)
                 onDiagnosticLog?(.volume, String(format: "回弹超时降级，收敛新基准 %.3f", adopted))
@@ -192,14 +197,25 @@ final class VolumeInterceptor {
 
     private func applySystemVolumeRebound(to target: Float) {
         attachVolumeViewIfNeeded()
-        if let slider = findVolumeSlider() {
-            slider.setValue(target, animated: false)
-            slider.sendActions(for: .touchUpInside)
-        } else {
-            onDiagnosticLog?(.volume, "未找到 MPVolumeView 内部滑块，等待超时降级")
+        reboundApplyTask?.cancel()
+        reboundTimeoutTask?.cancel()
+
+        // Wait ~40ms so MPVolumeView's internal UISlider catches up to the new hardware volume first;
+        // otherwise calling setValue(target) while slider.value == target is a UIKit no-op.
+        reboundApplyTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(40))
+            guard let self, !Task.isCancelled, self.stateMachine.isRebounding else { return }
+            self.writeSliderVolume(target)
+
+            // Retry once at +180ms if system outputVolume still hasn't moved back to target.
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, self.stateMachine.isRebounding else { return }
+            let liveVol = AVAudioSession.sharedInstance().outputVolume
+            if abs(liveVol - target) > 0.02 {
+                self.writeSliderVolume(target)
+            }
         }
 
-        reboundTimeoutTask?.cancel()
         let timeoutMs = Int((stateMachine.config.reboundTimeout + 0.05) * 1000)
         reboundTimeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(timeoutMs))
@@ -211,6 +227,20 @@ final class VolumeInterceptor {
                 self.onDiagnosticLog?(.volume, String(format: "定时器兜底：回弹超时，基准更新为 %.3f", adopted))
             }
         }
+    }
+
+    private func writeSliderVolume(_ target: Float) {
+        guard let slider = findVolumeSlider() else {
+            onDiagnosticLog?(.volume, "未找到 MPVolumeView 内部滑块，等待超时降级")
+            return
+        }
+        // If UIKit's slider hasn't updated its cached value away from target yet, nudge slightly first.
+        if abs(slider.value - target) < 0.002 {
+            let nudge = min(max(target + 0.005, 0.0), 1.0)
+            slider.setValue(nudge, animated: false)
+        }
+        slider.setValue(target, animated: false)
+        slider.sendActions(for: .touchUpInside)
     }
 
     private func syncPublishedState() {

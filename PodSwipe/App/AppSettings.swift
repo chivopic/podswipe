@@ -9,8 +9,8 @@ final class AppSettings {
         static let unlockVolumeWhenPaused = "podswipe.unlockVolumeWhenPaused"
         static let soundFeedbackEnabled = "podswipe.soundFeedbackEnabled"
         static let routeFilterMode = "podswipe.routeFilterMode"
-        static let preset = "podswipe.preset"
-        static let customSteps = "podswipe.customSteps"
+        static let preset = "podswipe.preset.v2"
+        static let customSteps = "podswipe.customSteps.v2"
         static let accelerationWindow = "podswipe.accelerationWindow"
         static let reboundSuppressionWindow = "podswipe.reboundSuppressionWindow"
         static let softwareVolume = "podswipe.softwareVolume"
@@ -84,13 +84,13 @@ final class AppSettings {
            let parsedPreset = AccelerationPreset(rawValue: rawPreset) {
             self.preset = parsedPreset
         } else {
-            self.preset = .standard
+            self.preset = .fixed15
         }
 
         if let savedSteps = defaults.array(forKey: Keys.customSteps) as? [Double], !savedSteps.isEmpty {
             self.customSteps = savedSteps
         } else {
-            self.customSteps = [15, 30, 60, 120]
+            self.customSteps = [15]
         }
 
         let savedAccel = defaults.double(forKey: Keys.accelerationWindow)

@@ -31,6 +31,8 @@ enum RouteFilterMode: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 enum AccelerationPreset: String, Codable, CaseIterable, Identifiable, Sendable {
+    case fixed15
+    case fixed30
     case fine
     case standard
     case aggressive
@@ -40,15 +42,19 @@ enum AccelerationPreset: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .fine: return "精细 (10/20/45/90s)"
-        case .standard: return "标准 (15/30/60/120s)"
-        case .aggressive: return "大跨度 (15/45/90/180s)"
+        case .fixed15: return "固定步进 (每次 15s)"
+        case .fixed30: return "固定步进 (每次 30s)"
+        case .fine: return "精细加速 (10/20/45/90s)"
+        case .standard: return "标准加速 (15/30/60/120s)"
+        case .aggressive: return "大跨度加速 (15/45/90/180s)"
         case .custom: return "自定义"
         }
     }
 
     var steps: [TimeInterval]? {
         switch self {
+        case .fixed15: return [15]
+        case .fixed30: return [30]
         case .fine: return [10, 20, 45, 90]
         case .standard: return [15, 30, 60, 120]
         case .aggressive: return [15, 45, 90, 180]
@@ -58,9 +64,9 @@ enum AccelerationPreset: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 struct GestureConfig: Codable, Equatable, Sendable {
-    /// Default safe volume clamping band: [3/16, 13/16]
-    static let defaultMinSafeVolume: Float = 0.1875
-    static let defaultMaxSafeVolume: Float = 0.8125
+    /// Default safe volume clamping band: [20%, 80%], cleanly aligned with AirPods Pro 3's 5% step.
+    static let defaultMinSafeVolume: Float = 0.20
+    static let defaultMaxSafeVolume: Float = 0.80
 
     var accelerationSteps: [TimeInterval]
     var accelerationWindow: TimeInterval
@@ -71,10 +77,10 @@ struct GestureConfig: Codable, Equatable, Sendable {
     var maxSafeVolume: Float
 
     init(
-        accelerationSteps: [TimeInterval] = [15, 30, 60, 120],
+        accelerationSteps: [TimeInterval] = [15],
         accelerationWindow: TimeInterval = 1.8,
         reboundSuppressionWindow: TimeInterval = 0.25,
-        reboundTimeout: TimeInterval = 0.65,
+        reboundTimeout: TimeInterval = 0.70,
         minVolumeDelta: Float = 0.015,
         minSafeVolume: Float = GestureConfig.defaultMinSafeVolume,
         maxSafeVolume: Float = GestureConfig.defaultMaxSafeVolume

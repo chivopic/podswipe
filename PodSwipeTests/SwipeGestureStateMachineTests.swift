@@ -6,18 +6,18 @@ final class SwipeGestureStateMachineTests: XCTestCase {
         var machine = SwipeGestureStateMachine()
 
         let lowOutcome = machine.activate(currentVolume: 0.0, now: 10.0)
-        XCTAssertEqual(lowOutcome, .needsRebound(target: 0.1875, originalVolume: 0.0))
-        XCTAssertEqual(machine.baselineVolume, 0.1875, accuracy: 0.0001)
+        XCTAssertEqual(lowOutcome, .needsRebound(target: 0.20, originalVolume: 0.0))
+        XCTAssertEqual(machine.baselineVolume, 0.20, accuracy: 0.0001)
         XCTAssertTrue(machine.isRebounding)
 
         // Arrival at clamped target clears rebound suppression without triggering a seek
-        let arrivedLow = machine.processVolumeChange(newVolume: 0.1875, now: 10.08)
-        XCTAssertEqual(arrivedLow, .ignored(.reboundCompleted(target: 0.1875)))
+        let arrivedLow = machine.processVolumeChange(newVolume: 0.20, now: 10.08)
+        XCTAssertEqual(arrivedLow, .ignored(.reboundCompleted(target: 0.20)))
         XCTAssertFalse(machine.isRebounding)
 
         let highOutcome = machine.activate(currentVolume: 1.0, now: 20.0)
-        XCTAssertEqual(highOutcome, .needsRebound(target: 0.8125, originalVolume: 1.0))
-        XCTAssertEqual(machine.baselineVolume, 0.8125, accuracy: 0.0001)
+        XCTAssertEqual(highOutcome, .needsRebound(target: 0.80, originalVolume: 1.0))
+        XCTAssertEqual(machine.baselineVolume, 0.80, accuracy: 0.0001)
 
         let safeOutcome = machine.activate(currentVolume: 0.5, now: 30.0)
         XCTAssertEqual(safeOutcome, .ready(baseline: 0.5))
@@ -79,7 +79,9 @@ final class SwipeGestureStateMachineTests: XCTestCase {
     }
 
     func testOppositeDirectionImmediatelyResetsToTierOne() {
-        var machine = SwipeGestureStateMachine()
+        var machine = SwipeGestureStateMachine(
+            config: GestureConfig(accelerationSteps: [15, 30, 60, 120], accelerationWindow: 1.8)
+        )
         machine.activate(currentVolume: 0.5, now: 0.0)
 
         // 3 consecutive forward swipes: +15s, +30s, +60s
@@ -129,6 +131,22 @@ final class SwipeGestureStateMachineTests: XCTestCase {
             return XCTFail("Expected seek after timeout recovery")
         }
         XCTAssertEqual(nextAction.direction, .forward)
+    }
+
+    func testFixed15SecondDefaultDoesNotAccelerate() {
+        var machine = SwipeGestureStateMachine()
+        machine.activate(currentVolume: 0.5, now: 0.0)
+
+        var now: TimeInterval = 1.0
+        for i in 1...4 {
+            let event = machine.processVolumeChange(newVolume: 0.55, now: now)
+            guard case .seek(let action) = event else {
+                return XCTFail("Swipe \(i) expected seek")
+            }
+            XCTAssertEqual(action.deltaSeconds, 15)
+            _ = machine.processVolumeChange(newVolume: 0.5, now: now + 0.08)
+            now += 0.5
+        }
     }
 
     func testDeactivatedStateIgnoresVolumeChanges() {

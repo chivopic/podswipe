@@ -67,7 +67,7 @@ struct SwipeGestureStateMachine: Sendable {
     private(set) var streakCount: Int = 0
     private(set) var lastGestureAt: TimeInterval?
 
-    private static let arrivalTolerance: Float = 0.012
+    private static let arrivalTolerance: Float = 0.02
     private static let clampReboundThreshold: Float = 0.005
 
     init(config: GestureConfig = GestureConfig()) {
